@@ -7,6 +7,7 @@ so that each MC simulation can be initialized quickly with the same data.
 
 """
 
+import logging
 from typing import cast
 import numpy as np
 import pandas as pd

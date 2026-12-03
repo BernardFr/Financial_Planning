@@ -3,14 +3,14 @@
 Tests for FileCache: one file per ticker (the most recent), monthly staleness,
 round-trip of the JSON format, and tickers that contain the name separator.
 """
-import sys
 from datetime import date
 from pathlib import Path
 
 import pandas as pd
 
 CODE_DIR = Path(__file__).resolve().parent.parent / "src" / "Using_Cross_Cor"
-sys.path.insert(0, str(CODE_DIR))
+from code_dir_isolation import use_code_dir  # noqa: E402
+use_code_dir(CODE_DIR)
 
 from file_cache import CacheEntry, FileCache  # noqa: E402
 from show_cache import CachedSeriesFinder  # noqa: E402

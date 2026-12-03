@@ -12,7 +12,8 @@ import pytest
 
 SRC_DIR = Path(__file__).resolve().parent.parent / "src"
 TESTS_DIR = Path(__file__).resolve().parent
-sys.path.insert(0, str(SRC_DIR))
+from code_dir_isolation import use_code_dir  # noqa: E402
+use_code_dir(SRC_DIR)
 sys.path.insert(0, str(TESTS_DIR))
 
 from run_montecarlo_simulation import RunMontecarloSimulation  # noqa: E402

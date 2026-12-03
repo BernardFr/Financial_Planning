@@ -35,7 +35,7 @@ rebalance_flag = true
 default_inflation_rate = 2.5e-2  # 2.5 %
 
 [MontecarloSimulationDataLoader]
-input_directory = './Data'
+input_directory = '../../Data'
 lifeplan_file_prefix = 'WFA_life_plan'
 lifeplan_date_format = "%Y_%m_%d"
 # portfolio_file_prefix = 'JPM/portfolio_by_Asset_class'
@@ -47,7 +47,7 @@ portfolio_ticker_column = 'Ticker'
 portfolio_value_column = 'Market Value'
 
 [CapitalMarkets]
-input_directory = './Data'
+input_directory = '../../Data'
 # capital_markets_file_prefix = './JPM/jpm_capital_markets_stats'
 # capital_markets_file_prefix = 'Morningstar/Morningstar_asset_stats'
 capital_markets_file_prefix = 'Cross_Corr/holdings_cross_corr_out'

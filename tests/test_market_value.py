@@ -21,7 +21,8 @@ import pandas as pd
 import pytest
 
 matplotlib.use('Agg')
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'src'))
+from code_dir_isolation import use_code_dir  # noqa: E402
+use_code_dir(Path(__file__).resolve().parent.parent / 'src')
 from market_value import (  # noqa: E402
     DATE_COL, MARKET_VALUE_COL, MARKET_VALUE_SHEET, PLOT_SAVE_FORMAT, PLOT_TITLE, MarketValueProcessor,
 )

@@ -3,14 +3,14 @@
 Tests for read_positions_market_values: the Monte Carlo portfolio is read by ticker
 from the positions file (no mapping to asset classes).
 """
-import sys
 from pathlib import Path
 
 import pandas as pd
 import pytest
 
 CODE_DIR = Path(__file__).resolve().parent.parent / "src" / "Using_Cross_Cor"
-sys.path.insert(0, str(CODE_DIR))
+from code_dir_isolation import use_code_dir  # noqa: E402
+use_code_dir(CODE_DIR)
 
 from montecarlo_simulation_class import read_positions_market_values  # noqa: E402
 

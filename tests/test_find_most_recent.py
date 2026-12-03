@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 
 SRC_DIR = Path(__file__).resolve().parent.parent / "src"
-sys.path.insert(0, str(SRC_DIR))
+from code_dir_isolation import use_code_dir  # noqa: E402
+use_code_dir(SRC_DIR)
 
 from find_most_recent import find_most_recent  # noqa: E402
 

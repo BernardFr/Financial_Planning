@@ -3,14 +3,14 @@
 Tests for custom_logger: the log level comes from [meta] log_level in <prog_name>.toml.
 """
 import logging
-import sys
 import tomllib
 from pathlib import Path
 
 import pytest
 
 CODE_DIR = Path(__file__).resolve().parent.parent / "src" / "Using_Cross_Cor"
-sys.path.insert(0, str(CODE_DIR))
+from code_dir_isolation import use_code_dir  # noqa: E402
+use_code_dir(CODE_DIR)
 
 import custom_logger  # noqa: E402
 
