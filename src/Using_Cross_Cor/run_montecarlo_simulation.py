@@ -22,6 +22,7 @@ Inputs - in ./Data: use find_most_recent helper function to find the most recent
 #  they are always added (no subtraction)
 
 import sys
+import time
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -36,6 +37,7 @@ from collections import Counter
 DEBUG = False
 # Configuration
 plt.style.use('seaborn-v0_8-deep')
+SECONDS_PER_MINUTE = 60
 max_iter_to_print_param = 1e4  # Save iteration results if nb_iter_param smaller than this
 pd.options.display.float_format = '{:,.2f}'.format  # Display 2 decimal places and commas for floats
 
@@ -176,5 +178,7 @@ def main(cmd_line: list[str]) -> None:
     simulation_runner.display_results()
 
 if __name__ == "__main__":
+    start_time = time.perf_counter()
     main(sys.argv)
-    print("\nDone!")
+    elapsed_minutes, elapsed_seconds = divmod(round(time.perf_counter() - start_time), SECONDS_PER_MINUTE)
+    print(f"\nDone in {elapsed_minutes} minutes and {elapsed_seconds} seconds")
