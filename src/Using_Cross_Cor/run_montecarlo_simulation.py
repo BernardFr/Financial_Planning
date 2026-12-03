@@ -103,14 +103,14 @@ class RunMontecarloSimulation:
 
         return None
 
-    def analyze_results(self) -> tuple[bool, float]:
+    def analyze_results(self) -> tuple[bool,float, float]:
         """Analyze the results of the Montecarlo simulation and adjust the assets multiplier"""
         self.display_results()
         confidence_level = 100.0 *  (self.run_cnt - self.busted_cnt) / self.run_cnt
         delta_confidence_level = confidence_level - self.target_confidence_level
-        if self.busted_cnt > 0:
-            self.busted_years_dict = dict(sorted(self.busted_years_dict.items(), key=lambda item: item[0])) # Sort the dict by year
-            logger.info(f"Busted Years Dict:\n{self.busted_years_dict}")
+        # if self.busted_cnt > 0:
+        #     self.busted_years_dict = dict(sorted(self.busted_years_dict.items(), key=lambda item: item[0])) # Sort the dict by year
+        #     logger.info(f"Busted Years Dict:\n{self.busted_years_dict}")
         if abs(delta_confidence_level) <= self.confidence_level_tolerance:
             keep_running = False
         elif self.prev_confidence_level * confidence_level < 0: # Sign of confidence level has changed - and is not zero (first iteration)
@@ -127,19 +127,20 @@ class RunMontecarloSimulation:
                 error_exit(f"Assets multiplier is less than zero: {self.assets_multiplier:.3f}")
             else:
                 keep_running = True
-            logger.info(f"Delta confidence level: {delta_confidence_level:.2f} - New Assets multiplier: {self.assets_multiplier:.2f}\n")
+            logger.info(f"Delta confidence level: {delta_confidence_level:.2f} - New Assets multiplier: {self.assets_multiplier:.3f}\n")
 
-        return keep_running, self.assets_multiplier
+        return keep_running, self.assets_multiplier, confidence_level
 
     def display_results(self) -> None:
         """Display the results of the Montecarlo simulation"""
-        logger.info(f"Assets multiplier: {self.assets_multiplier:.3f} -- "
-                    f"Adjusted starting portfolio value: ${self.initial_pfolio_value * self.assets_multiplier:,.0f}")
         confidence_level = 100.0 *  (self.run_cnt - self.busted_cnt) / self.run_cnt
         # sort busted years dict by year
         self.busted_years_dict = dict(sorted(self.busted_years_dict.items(), key=lambda item: item[0]))
-        logger.info(f"Confidence Level: {confidence_level:.2f}% - Busted Count: {self.busted_cnt} - Busted Years Dict:\n{self.busted_years_dict}")
-        logger.info(f"Result stats:\n{self.final_result_series.describe()}")
+        logger.info(f"Assets multiplier: {self.assets_multiplier:.3f} -- " f"Adjusted starting portfolio value: ${self.initial_pfolio_value * self.assets_multiplier:,.0f} - Confidence Level: {confidence_level:.2f}%")
+
+        # if abs(confidence_level - self.target_confidence_level) <= self.confidence_level_tolerance:
+        #     logger.info(f" - Busted Count: {self.busted_cnt} - Busted Years Dict:\n{self.busted_years_dict}")
+        #     logger.info(f"Result stats:\n{self.final_result_series.describe()}")
         return None
 
 def main(cmd_line: list[str]) -> None:
@@ -151,12 +152,15 @@ def main(cmd_line: list[str]) -> None:
     nb_iter = 0
     keep_running = True
     assets_multiplier = 1.0
+    initial_confidence_level = 0.0 # Confidence level for portfolio 'as is' - multiplier is 1.0
     try:
         while keep_running:
-            logger.info(f"----\nStarting iteration {nb_iter + 1}")
+            logger.info(f"Starting iteration {nb_iter + 1}")
             simulation_runner.run()
-            keep_running, assets_multiplier = simulation_runner.analyze_results()
-            logger.info(f"Assets multiplier: {assets_multiplier:.3f}")
+            keep_running, assets_multiplier, confidence_level = simulation_runner.analyze_results()
+            if nb_iter == 0:
+                initial_confidence_level = confidence_level
+            # logger.info(f"Assets multiplier: {assets_multiplier:.3f} - Confidence Level: {confidence_level:.2f}%")
             nb_iter += 1
             if nb_iter >= config_manager.config['max_iter']:
                 keep_running = False
@@ -165,9 +169,12 @@ def main(cmd_line: list[str]) -> None:
         simulation_runner.close()
 
     # Done
-    logger.info(f"----\nFinal results: after {nb_iter} iterations")
+    print("") # Print a blank line for readability before logging final results
+    logger.info(f"Done after {nb_iter} iterations")
+    logger.info(f"Initial confidence level (multiplier: 1.0): {initial_confidence_level:.2f}%")
+    logger.info(f"Final results:")
     simulation_runner.display_results()
 
 if __name__ == "__main__":
     main(sys.argv)
-    print("---\nDone!")
+    print("\nDone!")
