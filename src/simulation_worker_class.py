@@ -16,11 +16,14 @@ from multiprocessing import Pipe, Process
 from multiprocessing.connection import Connection
 from typing import Any
 
+from custom_logger import setup_logger
+
 STOP_COMMAND = None
 
 
-def _worker_loop(simulation: Any, conn: Connection) -> None:
+def _worker_loop(simulation: Any, conn: Connection, prog_name: str) -> None:
     """Entry point of the worker process"""
+    setup_logger(prog_name)  # a spawned process starts with an unconfigured logger
     if simulation.cross_correlated_rvs_flag and simulation.correlated_ror is None:
         simulation.generate_correlated_ror()  # once per worker
     while (assets_multiplier := conn.recv()) is not STOP_COMMAND:
@@ -37,9 +40,9 @@ def _worker_loop(simulation: Any, conn: Connection) -> None:
 class SimulationWorker:
     """Parent-side handle on a worker process that owns one MontecarloSimulation"""
 
-    def __init__(self, simulation: Any) -> None:
+    def __init__(self, simulation: Any, prog_name: str) -> None:
         self.conn, child_conn = Pipe()
-        self.process = Process(target=_worker_loop, args=(simulation, child_conn), daemon=True)
+        self.process = Process(target=_worker_loop, args=(simulation, child_conn, prog_name), daemon=True)
         self.process.start()
         child_conn.close()  # the child owns its end
 

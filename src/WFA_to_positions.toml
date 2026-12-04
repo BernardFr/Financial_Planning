@@ -15,3 +15,7 @@ cash_balance_description = 'Total Cash/Cash Alternatives & Margin'
 positions_sections = { 'ETFs' = 'Total ETFs', 'Stocks' = 'Total Stocks' }
 total_portfolio_label = 'Total Portfolio'
 validation_tolerance = 0.010
+
+[meta]
+# Starting log level for custom_logger: DEBUG, INFO, WARNING, ERROR or CRITICAL
+log_level = "INFO"

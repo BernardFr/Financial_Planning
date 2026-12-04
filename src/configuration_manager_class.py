@@ -1,17 +1,15 @@
-from typing import Any, Dict, List, Tuple, cast
-import os
-import re
-import string
+from typing import Any, List, cast
 from pathlib import Path
 import sys
 import getopt
 import tomli
-import datetime as dt
 import matplotlib.pyplot as plt
 from tick_timer_class import TickTimer
 
 DEFAULT_NB_CPU = 1
 DEFAULT_RUN_CNT = 100
+CONFIG_DIR = Path(__file__).resolve().parent  # folder of the .toml files - relative paths in them start here
+LONG_OPTIONS = ["capm="]  # --capm <model>: run one capital markets model only
 
 
 class ConfigurationManager:
@@ -61,9 +59,14 @@ class ConfigurationManager:
         self.tick_timer.tick(message)
 
 
+    @staticmethod
+    def resolve_path(path: str | Path) -> Path:
+        """Resolve a path from a .toml file: a relative path starts at the folder of the .toml file"""
+        path = Path(path)
+        return path if path.is_absolute() else (CONFIG_DIR / path).resolve()
+
     def _read_config_file(self) -> dict[str, Any]:
-        this_dir = os.path.dirname(os.path.abspath(__file__))
-        config_file = os.path.join(this_dir, self.prog_name + '.toml')
+        config_file = CONFIG_DIR / (self.prog_name + '.toml')
         with open(config_file, mode="rb") as fp:
             config = tomli.load(fp)
         return cast(dict[str, Any], config)
@@ -80,9 +83,9 @@ class ConfigurationManager:
         # Check if any of the parameters are overridden by command-line flags
         cmd_line_param: dict[str, Any] = {}
         # Handle command line options
-        Usage = f"{prog_name} -p plot_flag -u nb_cpu -c run_count -o {'s','d'}\n"
+        Usage = f"{prog_name} -p plot_flag -u nb_cpu -c run_count -o {'s','d'} --capm model\n"
         try:
-            opts, args = getopt.getopt(cmd_line, "hpc:u:c:o:")
+            opts, args = getopt.getopt(cmd_line, "hpc:u:c:o:", LONG_OPTIONS)
         except getopt.GetoptError as err:
             # print help information and exit:
             print(err)  # will print something like "option -a not recognized"
@@ -98,6 +101,8 @@ class ConfigurationManager:
                 cmd_line_param['nb_cpu'] = int(arg)
             elif opt in "-c":  # set number of runs
                 cmd_line_param['run_cnt'] = int(arg)
+            elif opt == "--capm":  # run one capital markets model only
+                cmd_line_param['capm'] = arg
             elif opt in "-o":
                 if arg not in ['s', 'd']:
                     assert False, Usage

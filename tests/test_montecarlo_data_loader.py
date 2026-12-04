@@ -1,6 +1,7 @@
 #!/usr/local/bin/python3
 """
-Tests for MontecarloSimulationDataLoader: data is loaded once and shared by all per-CPU MontecarloSimulation objects
+Tests for MontecarloSimulationDataLoader: data is loaded once and shared by all per-CPU MontecarloSimulation objects,
+for each capital markets model (Morningstar, JPM, Cross_Corr)
 Uses the real input files in ./Data and the settings in src/run_montecarlo_simulation.toml
 """
 import sys
@@ -12,19 +13,25 @@ import pytest
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 SRC_DIR = PROJECT_DIR / "src"
-from code_dir_isolation import use_code_dir  # noqa: E402
-use_code_dir(SRC_DIR)
+sys.path.insert(0, str(SRC_DIR))  # import the modules of src/
 
+from capital_model_class import CapitalModel, CapitalModelLoader  # noqa: E402
+from configuration_manager_class import ConfigurationManager  # noqa: E402
 from montecarlo_simulation_class import MontecarloSimulation, MontecarloSimulationDataLoader  # noqa: E402
 
 CONFIG_FILE = SRC_DIR / "run_montecarlo_simulation.toml"
 DATA_DIR = PROJECT_DIR / "Data"
 NB_CPU = 3
 RUN_CNT = 30
+PROG_NAME = CONFIG_FILE.stem  # worker processes set up the logger with it
+DEFAULT_MODEL = "Cross_Corr"
 
 
 class FileConfigManager:
     """Stand-in for ConfigurationManager: reads the run config, with absolute data paths and a small run"""
+    prog_name = PROG_NAME
+    resolve_path = staticmethod(ConfigurationManager.resolve_path)
+
     def __init__(self, cross_correlated_rvs_flag: bool) -> None:
         with open(CONFIG_FILE, "rb") as fp:
             self.full_config = tomllib.load(fp)
@@ -40,15 +47,24 @@ class FileConfigManager:
         return config
 
 
-def make_simulations(cross_correlated_rvs_flag: bool) -> tuple[MontecarloSimulationDataLoader, list[MontecarloSimulation]]:
+def capital_model(config_manager: FileConfigManager, model_name: str) -> CapitalModel:
+    """A capital markets model of the run config"""
+    model_lst = CapitalModelLoader(config_manager).capital_model_lst  # type: ignore[arg-type]
+    return next(model for model in model_lst if model.name == model_name)
+
+
+def make_simulations(cross_correlated_rvs_flag: bool, model_name: str = DEFAULT_MODEL
+                     ) -> tuple[MontecarloSimulationDataLoader, list[MontecarloSimulation]]:
     config_manager = FileConfigManager(cross_correlated_rvs_flag)
-    data_loader = MontecarloSimulationDataLoader(config_manager)  # type: ignore[arg-type]
+    data_loader = MontecarloSimulationDataLoader(config_manager, capital_model(config_manager, model_name))  # type: ignore[arg-type]
     simulations = [MontecarloSimulation(config_manager, data_loader, cpu_idx) for cpu_idx in range(NB_CPU)]  # type: ignore[arg-type]
     return data_loader, simulations
 
 
+@pytest.mark.parametrize("model_name", ["Morningstar", "JPM", "Cross_Corr"])
 @pytest.mark.parametrize("cross_correlated_rvs_flag", [False, True])
-def test_data_is_loaded_once_for_all_cpus(monkeypatch: pytest.MonkeyPatch, cross_correlated_rvs_flag: bool) -> None:
+def test_data_is_loaded_once_for_all_cpus(monkeypatch: pytest.MonkeyPatch, cross_correlated_rvs_flag: bool,
+                                          model_name: str) -> None:
     load_cnt = 0
     original_load_data = MontecarloSimulationDataLoader.load_data
 
@@ -58,9 +74,10 @@ def test_data_is_loaded_once_for_all_cpus(monkeypatch: pytest.MonkeyPatch, cross
         original_load_data(self)
 
     monkeypatch.setattr(MontecarloSimulationDataLoader, "load_data", counting_load_data)
-    make_simulations(cross_correlated_rvs_flag)
+    data_loader, _ = make_simulations(cross_correlated_rvs_flag, model_name)
 
     assert load_cnt == 1
+    assert list(data_loader.stats_df.index) == list(data_loader.initial_holdings_ser.index)  # stats aligned to holdings
 
 
 def test_all_cpus_share_the_same_loaded_data() -> None:

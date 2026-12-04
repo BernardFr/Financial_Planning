@@ -7,7 +7,7 @@ Use test_rng.py to test the ArrayRandGen class
 
 import numpy as np
 import pandas as pd
-from logger import logger
+from custom_logger import custom_logger as logger
 from configuration_manager_class import ConfigurationManager
 from utilities import error_exit, display_series, dollar_str
 import sys

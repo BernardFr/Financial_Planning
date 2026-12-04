@@ -11,8 +11,7 @@ import pandas as pd
 import pytest
 
 SRC_DIR = Path(__file__).resolve().parent.parent / "src"
-from code_dir_isolation import use_code_dir  # noqa: E402
-use_code_dir(SRC_DIR)
+sys.path.insert(0, str(SRC_DIR))  # import the modules of src/
 
 from capital_markets_class import CapitalMarkets  # noqa: E402
 
@@ -36,7 +35,7 @@ class FakeConfigManager:
 
 
 def make_capital_markets() -> CapitalMarkets:
-    capital_markets = CapitalMarkets(FakeConfigManager())
+    capital_markets = CapitalMarkets(FakeConfigManager(), "stats")  # type: ignore[arg-type] - no stats file is read
     capital_markets.set_stat_df_and_corr_df(STATS_DF.copy(), CORR_DF.copy())
     capital_markets.set_nb_smpl(NB_SMPL)
     return capital_markets

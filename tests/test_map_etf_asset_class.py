@@ -1,24 +1,24 @@
 #!/usr/local/bin/python3
 """
-Tests for the ETF -> asset class mappers (Morningstar and JPM versions) and their shared etf_mapping_merge module:
-re-use vs refresh, merging new classifications, asking old vs new on differences, and fixed mappings (BRK.B)
+Tests for the ETF -> asset class mapper (Morningstar and JPM models) and its etf_mapping_merge module:
+re-use vs refresh, merging new classifications, asking old vs new on differences, fixed mappings (BRK.B),
+model selection (--capm) and the column order of a new map file
 No Claude API calls or web scraping: classification results are built directly
 """
 import sys
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pandas as pd
 import pytest
 
 SRC_DIR = Path(__file__).resolve().parent.parent / "src"
-from code_dir_isolation import use_code_dir  # noqa: E402
-use_code_dir(SRC_DIR)
+sys.path.insert(0, str(SRC_DIR))  # import the modules of src/
 
 import etf_mapping_merge  # noqa: E402
 import map_etf_asset_class  # noqa: E402
-import map_etf_asset_class_jpm  # noqa: E402
+from configuration_manager_class import ConfigurationManager  # noqa: E402
+from map_etf_asset_class import ClassificationResult, MappingModel, load_mapping_models  # noqa: E402
 from etf_mapping_merge import (  # noqa: E402
     FIXED_MATCH_STEP, apply_fixed_mappings, ask_keep_new_mapping, ask_reuse_existing_mappings, merge_mappings,
 )
@@ -28,7 +28,12 @@ EXISTING_MAP_NAME = f"{MAP_PREFIX}_2026_06_11.xlsx"
 MAP_COLUMNS = ["Ticker", "Asset_class", "category", "themes", "confidence", "reasoning", "match_step"]
 POSITION_TICKERS = ["VTI", "BND", "NEWETF", "BRK.B"]
 FIXED_MAPPINGS = {"BRK.B": "Large Value"}
-MAPPER_MODULES = [map_etf_asset_class, map_etf_asset_class_jpm]
+# Column order of a new map file, by model (as in map_etf_asset_class.toml)
+RESULT_COLUMNS = {
+    "Morningstar": ["Ticker", "category", "themes", "Asset_class", "confidence", "reasoning", "match_step"],
+    "JPM": ["Ticker", "Asset_class", "category", "themes", "confidence", "reasoning", "match_step"],
+}
+MODEL_NAMES = list(RESULT_COLUMNS)
 
 
 class FakeConfigManager:
@@ -38,11 +43,22 @@ class FakeConfigManager:
 
     def get_class_config(self, class_name: str) -> dict[str, Any]:
         return {
-            "input_directory": self.directory, "output_directory": self.directory,
-            "output_file_prefix": MAP_PREFIX, "maps_date_format": "%Y_%m_%d",
+            "input_directory": self.directory, "maps_date_format": "%Y_%m_%d",
             "positions_file_prefix": "Positions", "positions_date_format": "%Y_%m_%d",
-            "fixed_mappings": FIXED_MAPPINGS,
         }
+
+    @staticmethod
+    def resolve_path(path: str) -> Path:
+        return Path(path)
+
+
+def make_mapping_model(model_name: str, directory: Path) -> MappingModel:
+    """A model whose files are in directory - only the settings used by MapETFToAssetClass matter"""
+    return MappingModel(
+        name=model_name, model_label=model_name, model_long_label=model_name, stats_file_prefix="stats",
+        stats_sheet_name="Stats", output_directory=str(directory), output_file_prefix=MAP_PREFIX,
+        fixed_mappings=FIXED_MAPPINGS, use_category_fast_path=True, result_columns=RESULT_COLUMNS[model_name],
+        list_note="", extra_guidance="")
 
 
 def map_row(ticker: str, asset_class: str | None, reasoning: str = "previous run") -> dict[str, Any]:
@@ -58,61 +74,62 @@ def keep_old_always(*_args: str) -> bool:
     return False
 
 
-def make_mapper(module: ModuleType, directory: Path) -> Any:
+def make_mapper(model_name: str, directory: Path, existing_map: bool = True) -> Any:
     pd.DataFrame({"Ticker": POSITION_TICKERS + ["Total"], "Market Value": [1.0, 2.0, 3.0, 4.0, 10.0]}).to_excel(
         directory / "Positions_2026_11_04.xlsx", index=False)
-    pd.DataFrame([map_row("VTI", "Large Blend"), map_row("BND", "Intermediate Core Bond")], columns=MAP_COLUMNS).to_excel(
-        directory / EXISTING_MAP_NAME, index=False)
-    return module.MapETFToAssetClass(FakeConfigManager(directory))
+    if existing_map:
+        pd.DataFrame([map_row("VTI", "Large Blend"), map_row("BND", "Intermediate Core Bond")], columns=MAP_COLUMNS).to_excel(
+            directory / EXISTING_MAP_NAME, index=False)
+    return map_etf_asset_class.MapETFToAssetClass(FakeConfigManager(directory), make_mapping_model(model_name, directory))
 
 
-def result(module: ModuleType, ticker: str, asset_class: str | None) -> Any:
-    return module.ClassificationResult(Ticker=ticker, Category="", Themes={}, AssetClass=asset_class,
-                                       Confidence="high", Reasoning="this run", MatchStep="themes")
+def result(ticker: str, asset_class: str | None) -> ClassificationResult:
+    return ClassificationResult(Ticker=ticker, Category="", Themes={}, AssetClass=asset_class,
+                                Confidence="high", Reasoning="this run", MatchStep="themes")
 
 
 def read_map(saved_file: str) -> pd.Series:
     return pd.read_excel(saved_file).set_index("Ticker")["Asset_class"]
 
 
-# ── Mappers (both versions) ─────────────────────────────────────────────────────
+# ── Mapper (both models) ────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("module", MAPPER_MODULES, ids=lambda m: m.__name__)
-def test_reuse_classifies_only_unmapped_non_fixed_tickers(module: ModuleType, tmp_path: Path) -> None:
-    tickers, _, _ = make_mapper(module, tmp_path).get_tickers(reuse_existing=True)
+@pytest.mark.parametrize("model_name", MODEL_NAMES)
+def test_reuse_classifies_only_unmapped_non_fixed_tickers(model_name: str, tmp_path: Path) -> None:
+    tickers, _, _ = make_mapper(model_name, tmp_path).get_tickers(reuse_existing=True)
     assert tickers == ["NEWETF"]
 
 
-@pytest.mark.parametrize("module", MAPPER_MODULES, ids=lambda m: m.__name__)
-def test_refresh_classifies_every_non_fixed_ticker(module: ModuleType, tmp_path: Path) -> None:
-    tickers, _, _ = make_mapper(module, tmp_path).get_tickers(reuse_existing=False)
+@pytest.mark.parametrize("model_name", MODEL_NAMES)
+def test_refresh_classifies_every_non_fixed_ticker(model_name: str, tmp_path: Path) -> None:
+    tickers, _, _ = make_mapper(model_name, tmp_path).get_tickers(reuse_existing=False)
     assert tickers == ["VTI", "BND", "NEWETF"]  # BRK.B is never sent to Claude
 
 
-@pytest.mark.parametrize("module", MAPPER_MODULES, ids=lambda m: m.__name__)
-def test_reuse_adds_new_mappings_to_existing_file(module: ModuleType, tmp_path: Path) -> None:
-    mapper = make_mapper(module, tmp_path)
+@pytest.mark.parametrize("model_name", MODEL_NAMES)
+def test_reuse_adds_new_mappings_to_existing_file(model_name: str, tmp_path: Path) -> None:
+    mapper = make_mapper(model_name, tmp_path)
     mapper.get_tickers(reuse_existing=True)
-    saved_file = mapper.save_results([result(module, "NEWETF", "Small Value")], keep_new=keep_old_always)
+    saved_file = mapper.save_results([result("NEWETF", "Small Value")], keep_new=keep_old_always)
 
     assert Path(saved_file) == tmp_path / EXISTING_MAP_NAME
     assert read_map(saved_file).to_dict() == {
         "VTI": "Large Blend", "BND": "Intermediate Core Bond", "NEWETF": "Small Value", "BRK.B": "Large Value"}
 
 
-@pytest.mark.parametrize("module", MAPPER_MODULES, ids=lambda m: m.__name__)
+@pytest.mark.parametrize("model_name", MODEL_NAMES)
 @pytest.mark.parametrize("keep_new, expected_vti", [(keep_new_always, "Large Growth"), (keep_old_always, "Large Blend")])
-def test_refresh_writes_new_file_and_asks_on_differences(module: ModuleType, tmp_path: Path, keep_new: Any, expected_vti: str) -> None:
+def test_refresh_writes_new_file_and_asks_on_differences(model_name: str, tmp_path: Path, keep_new: Any, expected_vti: str) -> None:
     asked: list[str] = []
 
     def recording_keep_new(ticker: str, old_class: str, new_class: str, reasoning: str) -> bool:
         asked.append(ticker)
         return keep_new(ticker, old_class, new_class, reasoning)
 
-    mapper = make_mapper(module, tmp_path)
+    mapper = make_mapper(model_name, tmp_path)
     mapper.get_tickers(reuse_existing=False)
     saved_file = mapper.save_results(
-        [result(module, "VTI", "Large Growth"), result(module, "BND", "Intermediate Core Bond"), result(module, "NEWETF", "Small Value")],
+        [result("VTI", "Large Growth"), result("BND", "Intermediate Core Bond"), result("NEWETF", "Small Value")],
         keep_new=recording_keep_new)
 
     assert Path(saved_file) != tmp_path / EXISTING_MAP_NAME  # refresh: new dated file, existing one untouched
@@ -121,14 +138,41 @@ def test_refresh_writes_new_file_and_asks_on_differences(module: ModuleType, tmp
         "VTI": expected_vti, "BND": "Intermediate Core Bond", "NEWETF": "Small Value", "BRK.B": "Large Value"}
 
 
-@pytest.mark.parametrize("module", MAPPER_MODULES, ids=lambda m: m.__name__)
-def test_positions_use_fixed_mapping_even_if_map_file_lacks_it(module: ModuleType, tmp_path: Path) -> None:
-    mapper = make_mapper(module, tmp_path)
-    out_file = module.map_positions_to_Asset_classes(
+@pytest.mark.parametrize("model_name", MODEL_NAMES)
+def test_positions_use_fixed_mapping_even_if_map_file_lacks_it(model_name: str, tmp_path: Path) -> None:
+    mapper = make_mapper(model_name, tmp_path)
+    out_file = map_etf_asset_class.map_positions_to_Asset_classes(
         str(tmp_path / "Positions_2026_11_04.xlsx"), str(tmp_path / EXISTING_MAP_NAME), "2026_11_04", mapper.fixed_mappings)
 
     by_class = pd.read_excel(out_file).set_index("Asset_class")["Market Value"]
     assert by_class["Large Value"] == 4.0
+
+
+@pytest.mark.parametrize("model_name", MODEL_NAMES)
+def test_new_map_file_uses_the_column_order_of_the_model(model_name: str, tmp_path: Path) -> None:
+    mapper = make_mapper(model_name, tmp_path, existing_map=False)
+    mapper.get_tickers(reuse_existing=True)
+    saved_file = mapper.save_results([result("NEWETF", "Small Value")], keep_new=keep_old_always)
+
+    assert list(pd.read_excel(saved_file).columns) == RESULT_COLUMNS[model_name]
+
+
+# ── Model selection (--capm) ────────────────────────────────────────────────────
+
+def test_all_models_in_configuration_order() -> None:
+    config_manager = ConfigurationManager(["map_etf_asset_class.py"])
+    assert [model.name for model in load_mapping_models(config_manager, None)] == ["Morningstar", "JPM"]
+
+
+def test_capm_selects_one_model_case_ignored() -> None:
+    config_manager = ConfigurationManager(["map_etf_asset_class.py"])
+    assert [model.name for model in load_mapping_models(config_manager, "jPm")] == ["JPM"]
+
+
+def test_unknown_capm_exits() -> None:
+    config_manager = ConfigurationManager(["map_etf_asset_class.py"])
+    with pytest.raises(SystemExit):
+        load_mapping_models(config_manager, "bogus")
 
 
 # ── Shared merge logic ──────────────────────────────────────────────────────────

@@ -14,7 +14,7 @@ from scipy.stats import norm
 from scipy.linalg import cholesky
 from sklearn.datasets import make_spd_matrix
 from configuration_manager_class import ConfigurationManager
-from logger import logger
+from custom_logger import custom_logger as logger
 from typing import Any, List, Optional, Sequence, Tuple, cast
 from utilities import error_exit, clean_excel_text
 from find_most_recent import find_most_recent
@@ -33,8 +33,10 @@ class CapitalMarkets:
     """
     Class to manage the Capital Markets stats
     """
-    def __init__(self, config_manager: ConfigurationManager):
+    def __init__(self, config_manager: ConfigurationManager, capital_markets_file_prefix: str):
+        """capital_markets_file_prefix: stats file of the capital markets model, relative to input_directory"""
         self.config_manager = config_manager
+        self.capital_markets_file_prefix = capital_markets_file_prefix
         self.config = cast(dict[str, Any], self.config_manager.get_class_config(self.__class__.__name__))
         self.stat_df: Optional[pd.DataFrame] = None
         self.corr_df: Optional[pd.DataFrame] = None
@@ -50,15 +52,16 @@ class CapitalMarkets:
         Load the Capital Markets stats and set the stats_df and corr_df attributes in the capital_markets_stats object
         Use the index of the correlation matrix as the source of truth for the asset classes
         """
-        input_dir = self.config['input_directory']
-        capital_markets_file_prefix = self.config['capital_markets_file_prefix']
+        input_dir = self.config_manager.resolve_path(self.config['input_directory'])
         capital_markets_date_format = self.config['capital_markets_date_format']
-        capital_markets_file, _ = find_most_recent(input_dir, capital_markets_file_prefix, capital_markets_date_format)
+        capital_markets_file, _ = find_most_recent(str(input_dir), self.capital_markets_file_prefix, capital_markets_date_format)
+        if capital_markets_file is None:
+            error_exit(f"No {self.capital_markets_file_prefix}_<date>.xlsx file found in {input_dir}")
         logger.info(f"Capital Markets file: {capital_markets_file}")
         self.stats_df = clean_excel_text(pd.read_excel(capital_markets_file, sheet_name='Stats', index_col=0, header=0))
         self.corr_df = clean_excel_text(pd.read_excel(capital_markets_file, sheet_name='Correlation', index_col=0, header=0))
         if "Yield" in self.stats_df.columns:
-            self.stats_df.drop( columns=['Yield'], inplace=True) 
+            self.stats_df = self.stats_df.drop(columns=['Yield']) 
         # Make sure that stats_df.index, corr_df.index and corr_df.columns are the same and in the same order
         corr_index = self.corr_df.index   # source of truth
         corr_columns = self.corr_df.columns 
@@ -87,24 +90,24 @@ class CapitalMarkets:
         return
 
 
-    def match_stats_vs_assets(self, asset_class_ser: pd.Series) -> Tuple[pd.DataFrame, pd.DataFrame]:
+    def match_stats_vs_assets(self, holdings_ser: pd.Series) -> Tuple[pd.DataFrame, pd.DataFrame]:
         """
         Match the asset statistics and correlation matrix to the holdings
-        @param asset_class_ser: asset class Series
+        @param holdings_ser: market value by holding (ticker or asset class)
         @return: (stat_df, corr_df)        
         Check if the asset classes list and the assets in the portfolio are the same
-        If asset_class_ser does not have all the asset classes in stat_df, corr_df - strip the unused asset classes from stat_df, corr_df
-        If stat_df, corr_df do not have all the asset classes in asset_class_ser - Error & exit
+        If holdings_ser does not have all the asset classes in stat_df, corr_df - strip the unused asset classes from stat_df, corr_df
+        If stat_df, corr_df do not have all the asset classes in holdings_ser - Error & exit
         Return the stripped stat_df, corr_df - re-indexed to the asset classes in the portfolio
         """
         if self.stats_df is None or self.corr_df is None:
             self.load_capital_markets_stats()
-        assert isinstance(asset_class_ser, pd.Series), f"asset_class_ser must be a pandas Series"
+        assert isinstance(holdings_ser, pd.Series), f"holdings_ser must be a pandas Series"
         assert self.stats_df is not None, f"stats_df is None"
         assert self.corr_df is not None, f"corr_df is None"
         stat_df = self.stats_df
         corr_df = self.corr_df
-        asset_class_set = set(asset_class_ser.index)
+        asset_class_set = set(holdings_ser.index)
         stats_set = set(stat_df.index)
         missing_stats = [x for x in asset_class_set if x not in stats_set]
         if len(missing_stats) > 0:
@@ -114,14 +117,14 @@ class CapitalMarkets:
         # Now drop the stats that are not in the portfolio
         missing_assets = [x for x in stats_set if x not in asset_class_set]
         if len(missing_assets) > 0:  # Some Morningstar stats have assets classes that are not in the portfolio
-            logger.info(f"Some Capital Markets asset classes are extra (not in the asset_class_ser): {missing_assets}")
+            logger.info(f"Some Capital Markets asset classes are extra (not in the holdings_ser): {missing_assets}")
             logger.info("Taking the extra asset classes out of the stats and correlation dataframes")
             stat_df = stat_df.drop(index=missing_assets)
             corr_df = corr_df.drop(index=missing_assets, columns=missing_assets).copy(deep=True)
         
         # Index the stats and correlation matrices to the asset classes in the portfolio
-        stat_df = stat_df.reindex(index=asset_class_ser.index)
-        corr_df = corr_df.reindex(index=asset_class_ser.index, columns=asset_class_ser.index)
+        stat_df = stat_df.reindex(index=holdings_ser.index)
+        corr_df = corr_df.reindex(index=holdings_ser.index, columns=holdings_ser.index)
         self.stats_df = stat_df
         self.corr_df = corr_df
         return self.stats_df, self.corr_df
@@ -369,7 +372,8 @@ class CapitalMarketsValidation():
 
 def main(cmd_line: List[str]) -> None:
     config_manager = ConfigurationManager(sys.argv)
-    capital_markets_stats = CapitalMarkets(config_manager)
+    capital_markets_file_prefix = config_manager.get_class_config('CapitalMarkets')['capital_markets_file_prefix']
+    capital_markets_stats = CapitalMarkets(config_manager, capital_markets_file_prefix)
     stat_df, corr_df = capital_markets_stats.load_capital_markets_stats()
     logger.info(f'\nAsset Class Statistics\n{stat_df}')
     logger.info(f'\nAsset Class Correlations\n{corr_df}')

@@ -1,7 +1,7 @@
 #!/usr/local/bin/python3
 """
 Tests for SimulationWorker: per-worker setup runs once, every iteration starts from the same state,
-the parent's assets_multiplier is applied, and worker errors reach the parent
+the parent's assets_multiplier is applied, worker errors reach the parent, and the worker's logger is set up
 """
 import sys
 from pathlib import Path
@@ -9,12 +9,12 @@ from pathlib import Path
 import pytest
 
 SRC_DIR = Path(__file__).resolve().parent.parent / "src"
-from code_dir_isolation import use_code_dir  # noqa: E402
-use_code_dir(SRC_DIR)
+sys.path.insert(0, str(SRC_DIR))  # import the modules of src/
 
 from simulation_worker_class import SimulationWorker  # noqa: E402
 
 NB_ITERATIONS = 3
+PROG_NAME = "run_montecarlo_simulation"  # src/<PROG_NAME>.toml has the [meta] log level
 
 
 class FakeSimulation:
@@ -50,7 +50,7 @@ def run_iterations(worker: SimulationWorker, multipliers: list[float]) -> list[t
 
 
 def test_correlated_ror_generated_once_across_iterations() -> None:
-    worker = SimulationWorker(FakeSimulation())
+    worker = SimulationWorker(FakeSimulation(), PROG_NAME)
     try:
         results = run_iterations(worker, [1.0] * NB_ITERATIONS)
     finally:
@@ -59,7 +59,7 @@ def test_correlated_ror_generated_once_across_iterations() -> None:
 
 
 def test_each_iteration_starts_from_a_fresh_copy() -> None:
-    worker = SimulationWorker(FakeSimulation())
+    worker = SimulationWorker(FakeSimulation(), PROG_NAME)
     try:
         results = run_iterations(worker, [1.0] * NB_ITERATIONS)
     finally:
@@ -69,7 +69,7 @@ def test_each_iteration_starts_from_a_fresh_copy() -> None:
 
 def test_assets_multiplier_is_applied() -> None:
     multipliers = [1.0, 1.1, 0.95]
-    worker = SimulationWorker(FakeSimulation())
+    worker = SimulationWorker(FakeSimulation(), PROG_NAME)
     try:
         results = run_iterations(worker, multipliers)
     finally:
@@ -78,7 +78,7 @@ def test_assets_multiplier_is_applied() -> None:
 
 
 def test_no_generation_in_independent_mode() -> None:
-    worker = SimulationWorker(FakeSimulation(cross_correlated_rvs_flag=False))
+    worker = SimulationWorker(FakeSimulation(cross_correlated_rvs_flag=False), PROG_NAME)
     try:
         results = run_iterations(worker, [1.0])
     finally:
@@ -87,7 +87,7 @@ def test_no_generation_in_independent_mode() -> None:
 
 
 def test_worker_error_is_raised_in_parent_and_worker_survives() -> None:
-    worker = SimulationWorker(FakeSimulation(fail=True))
+    worker = SimulationWorker(FakeSimulation(fail=True), PROG_NAME)
     try:
         for _ in range(2):  # second call proves the worker is still responsive
             worker.submit(1.0)
@@ -96,6 +96,22 @@ def test_worker_error_is_raised_in_parent_and_worker_survives() -> None:
     finally:
         worker.close()
     assert not worker.process.is_alive()
+
+
+class LoggerProbeSimulation(FakeSimulation):
+    """run() reports whether the logger of the worker process has handlers"""
+    def run(self) -> bool:  # type: ignore[override]
+        from custom_logger import custom_logger
+        return bool(custom_logger.handlers)
+
+
+def test_worker_process_sets_up_its_logger() -> None:
+    worker = SimulationWorker(LoggerProbeSimulation(), PROG_NAME)
+    try:
+        worker.submit(1.0)
+        assert worker.result() is True
+    finally:
+        worker.close()
 
 
 if __name__ == "__main__":

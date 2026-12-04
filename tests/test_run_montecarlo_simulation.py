@@ -12,12 +12,11 @@ import pytest
 
 SRC_DIR = Path(__file__).resolve().parent.parent / "src"
 TESTS_DIR = Path(__file__).resolve().parent
-from code_dir_isolation import use_code_dir  # noqa: E402
-use_code_dir(SRC_DIR)
+sys.path.insert(0, str(SRC_DIR))  # import the modules of src/
 sys.path.insert(0, str(TESTS_DIR))
 
 from run_montecarlo_simulation import RunMontecarloSimulation  # noqa: E402
-from test_montecarlo_data_loader import FileConfigManager  # noqa: E402
+from test_montecarlo_data_loader import DEFAULT_MODEL, FileConfigManager, capital_model  # noqa: E402
 
 RUN_CNT = 30
 ASSETS_MULTIPLIER = 1.1
@@ -27,7 +26,7 @@ def make_runner(nb_cpu: int, cross_correlated_rvs_flag: bool) -> RunMontecarloSi
     config_manager = FileConfigManager(cross_correlated_rvs_flag)
     config_manager.full_config["default"].update({"nb_cpu": nb_cpu, "run_cnt": RUN_CNT})
     config_manager.config = config_manager.get_class_config("ConfigurationManager")  # type: ignore[attr-defined]
-    return RunMontecarloSimulation(config_manager)  # type: ignore[arg-type]
+    return RunMontecarloSimulation(config_manager, capital_model(config_manager, DEFAULT_MODEL))  # type: ignore[arg-type]
 
 
 def run_once(runner: RunMontecarloSimulation) -> tuple[pd.Series, int]:

@@ -6,7 +6,8 @@ Scaffolding for creating a class
 
 import numpy as np
 import pandas as pd
-from logger import logger
+from pathlib import Path
+from custom_logger import custom_logger as logger, setup_logger
 from configuration_manager_class import ConfigurationManager
 from utilities import error_exit, display_series, dollar_str
 import sys
@@ -36,6 +37,7 @@ class ScaffoldClass:
 
 
 def main(cmd_line: list[str]) -> None:
+    setup_logger(Path(cmd_line[0]).stem)  # log level from [meta] log_level in <prog>.toml
     config_manager = ConfigurationManager(cmd_line)
     scaffold_class = ScaffoldClass(config_manager)
 

@@ -12,7 +12,7 @@ import pandas as pd
 
 from configuration_manager_class import ConfigurationManager
 from find_most_recent import find_most_recent
-from logger import logger
+from custom_logger import custom_logger as logger, setup_logger
 from utilities import clean_excel_text
 
 
@@ -220,6 +220,7 @@ class WFAtoPositionsClass:
 
 
 def main(cmd_line: list[str]) -> None:
+    setup_logger(Path(cmd_line[0]).stem)  # log level from [meta] log_level in <prog>.toml
     config_manager = ConfigurationManager(cmd_line)
     positions = WFAtoPositionsClass(config_manager)
     positions.run()

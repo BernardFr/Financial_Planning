@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from logger import logger
+from custom_logger import custom_logger as logger
 
 REUSE_ANSWERS = ("", "y", "yes")       # Enter defaults to re-using the existing mappings
 REFRESH_ANSWERS = ("r", "refresh")

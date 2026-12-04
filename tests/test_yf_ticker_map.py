@@ -4,13 +4,13 @@ Tests for yf_ticker_map: holdings tickers are looked up on Yahoo Finance
 under their mapped symbol, while data and cache stay keyed by the holdings ticker.
 """
 from datetime import date
+import sys
 from pathlib import Path
 
 import pandas as pd
 
-CODE_DIR = Path(__file__).resolve().parent.parent / "src" / "Using_Cross_Cor"
-from code_dir_isolation import use_code_dir  # noqa: E402
-use_code_dir(CODE_DIR)
+SRC_DIR = Path(__file__).resolve().parent.parent / "src"
+sys.path.insert(0, str(SRC_DIR))  # import the modules of src/
 
 import holdings_cross_corr as hcc  # noqa: E402
 from ticker_class import Ticker  # noqa: E402

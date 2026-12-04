@@ -5,9 +5,12 @@ This class is used to run the Montecarlo simulation
 MontecarloSimulationDataLoader is a helper class to load the initial data for the Montecarlo simulation: portfolio, cashflow, Morningstar stats, etc.
 so that each MC simulation can be initialized quickly with the same data.
 
+The capital markets model (capital_model_class.py) sets the portfolio file and the statistics file:
+- Morningstar, JPM: portfolio by asset class (portfolio_by_Asset_class_YYYY_MM_DD.xlsx), statistics by asset class
+- Cross_Corr: portfolio by ticker (Positions_YYYY_MM_DD.xlsx), statistics by ticker (from holdings_cross_corr.py)
+
 """
 
-import logging
 from typing import cast
 import numpy as np
 import pandas as pd
@@ -16,6 +19,8 @@ from configuration_manager_class import ConfigurationManager
 from find_most_recent import find_most_recent
 # from cashflow_class import Cashflow 
 from capital_markets_class import CapitalMarkets
+from capital_model_class import CapitalModel, CapitalModelLoader
+from portfolio_reader_class import make_portfolio_reader
 from arrayrandgen_class import ArrayRandGen
 from utilities import error_exit, dollar_str, clean_excel_text
 import collections
@@ -34,10 +39,11 @@ class MontecarloSimulationDataLoader:
     """
     Load the initial data for the Montecarlo simulation
     """
-    def __init__(self, config_manager: ConfigurationManager) -> None:
+    def __init__(self, config_manager: ConfigurationManager, capital_model: CapitalModel) -> None:
         self.cashflow_df: pd.DataFrame
-        self.initial_asset_class_ser: pd.Series
+        self.initial_holdings_ser: pd.Series
         self.config_manager = config_manager
+        self.capital_model = capital_model
         #FYI: we have to use the class name "MontecarloSimulation" rather than __class__.__name__ 
         # self.config = self.config_manager.get_class_config("MontecarloSimulationDataLoader")
         self.config = self.config_manager.get_class_config(self.__class__.__name__)
@@ -45,12 +51,12 @@ class MontecarloSimulationDataLoader:
         self.run_cnt = self.config['run_cnt']
         self.nb_cpu = self.config['nb_cpu']
         self.seed = self.config['seed']
-        self.capital_markets_stats = CapitalMarkets(config_manager)
+        self.input_directory = config_manager.resolve_path(self.config['input_directory'])
+        self.capital_markets_stats = CapitalMarkets(config_manager, capital_model.capital_markets_file_prefix)
+        self.portfolio_reader = make_portfolio_reader(capital_model.portfolio_type, self.config)
         # Create a sequence of pseudo-random seeds for the random number generators for each CPU
         self.master_seed_sequence = np.random.SeedSequence(self.seed)
         self._data_loaded = False
-        # set logger to info
-        logger.setLevel(logging.INFO)
         logger.info(f"MontecarloSimulationDataLoader initialized - data loaded")
 
         return None
@@ -65,10 +71,11 @@ class MontecarloSimulationDataLoader:
     
     def _load_cashflow_data(self) -> None:
         """Load the cashflow data from the cashflow file and return a Series of cashflows by year"""
-        input_dir = self.config['input_directory']
         lifeplan_prefix = self.config['lifeplan_file_prefix']
         lifeplan_date_format = self.config['lifeplan_date_format']
-        life_plan_file, _ = find_most_recent(input_dir, lifeplan_prefix, lifeplan_date_format)
+        life_plan_file, _ = find_most_recent(str(self.input_directory), lifeplan_prefix, lifeplan_date_format)
+        if life_plan_file is None:
+            error_exit(f"No {lifeplan_prefix}_<date>.xlsx file found in {self.input_directory}")
         cashflow_data = clean_excel_text(pd.read_excel(life_plan_file, index_col=None, header=None))
         assert isinstance(cashflow_data, pd.DataFrame), "cashflow data must be a pandas DataFrame"
         self.cashflow_df = cast(pd.DataFrame, cashflow_data.T.set_index(0, drop=True))
@@ -81,15 +88,14 @@ class MontecarloSimulationDataLoader:
         return None
     
     def _load_portfolio_data(self) -> None: 
-        """Load the portfolio data from the portfolio file and return a Series of assets by asset class"""
-        input_dir = self.config['input_directory']
-        portfolio_prefix = self.config['portfolio_file_prefix']
+        """Load the market value of each holding from the most recent portfolio file of the capital model"""
+        portfolio_prefix = self.capital_model.portfolio_file_prefix
         portfolio_date_format = self.config['portfolio_date_format']
-        portfolio_file, _ = find_most_recent(input_dir, portfolio_prefix, portfolio_date_format)
+        portfolio_file, _ = find_most_recent(str(self.input_directory), portfolio_prefix, portfolio_date_format)
+        if portfolio_file is None:
+            error_exit(f"No {portfolio_prefix}_<date>.xlsx file found in {self.input_directory}")
         logger.info(f"Loading portfolio data from file: {portfolio_file}")
-        portfolio_data = clean_excel_text(pd.read_excel(portfolio_file, index_col=0))
-        assert isinstance(portfolio_data, pd.DataFrame), "portfolio data must be a pandas DataFrame"
-        self.initial_asset_class_ser = cast(pd.Series, portfolio_data.squeeze(axis=1))
+        self.initial_holdings_ser = self.portfolio_reader.read(portfolio_file)
         return None
     
     
@@ -137,7 +143,7 @@ class MontecarloSimulationDataLoader:
         """
         Load the necessary data for the Montecarlo simulation:
         - Load the cashflow data: self.cashflow_df 
-        - Load the portfolio data: initial_asset_class_ser
+        - Load the portfolio data: initial_holdings_ser
         - Load Morningstar stats: self.stats_df and self.corr_df
         - correlated RoR series or ror generators based on cross_correlated_rvs_flag
         """
@@ -147,13 +153,13 @@ class MontecarloSimulationDataLoader:
         cashflow_log_df = self.cashflow_df.apply(lambda col: col.map(dollar_str))
         logger.info(f"Cashflow Total Series:\n{cashflow_log_df}")
         self._load_portfolio_data()
-        assert isinstance(self.initial_asset_class_ser, pd.Series), "initial_asset_class_ser must be a pandas Series"
-        logger.info(f"Initial Asset Class Series:\n{self.initial_asset_class_ser.map(dollar_str)}")
-        # Keep only the asset classes in the portfolio, in portfolio order - also used by capital_markets_stats to generate correlated RoR
+        assert isinstance(self.initial_holdings_ser, pd.Series), "initial_holdings_ser must be a pandas Series"
+        logger.info(f"Initial Holdings ({self.capital_model.name}):\n{self.initial_holdings_ser.map(dollar_str)}")
+        # Align holding stats and correlations to the holdings, in portfolio order - also used by capital_markets_stats to generate correlated RoR
         self.capital_markets_stats.load_capital_markets_stats()
-        self.stats_df, self.corr_df = self.capital_markets_stats.match_stats_vs_assets(self.initial_asset_class_ser)
-        logger.info(f'\nAsset Class Statistics\n{self.stats_df}')
-        logger.info(f'\nAsset Class Correlations\n{self.corr_df}')
+        self.stats_df, self.corr_df = self.capital_markets_stats.match_stats_vs_assets(self.initial_holdings_ser)
+        logger.info(f'\nHolding Statistics ({self.capital_model.name})\n{self.stats_df}')
+        logger.info(f'\nHolding Correlations ({self.capital_model.name})\n{self.corr_df}')
 
         # Generate the RoR series for each asset class for each CPU
         # this must be done after the initial asset class series is set
@@ -161,9 +167,9 @@ class MontecarloSimulationDataLoader:
 
         # Compute the weighted expected return across all asset classes
         summary_df = pd.DataFrame(index=self.stats_df.index, columns=['Market Value', 'Weight', 'Expected Return', 'Weighted Expected Return'])
-        # Set initial_asset_class_ser index to be the same as stats_df index so that we can use it in summary_df
-        self.initial_asset_class_ser.index = self.stats_df.index
-        summary_df['Market Value'] = self.initial_asset_class_ser
+        # Set initial_holdings_ser index to be the same as stats_df index so that we can use it in summary_df
+        self.initial_holdings_ser.index = self.stats_df.index
+        summary_df['Market Value'] = self.initial_holdings_ser
         total_market_value = summary_df['Market Value'].sum()
         summary_df['Weight'] = summary_df['Market Value'].map(lambda x: x / total_market_value) 
         assert summary_df['Weight'].sum() == 1.0, f"Weights do not sum to 1.0: {summary_df['Weight'].sum()}"  
@@ -218,11 +224,11 @@ class MontecarloSimulation:
         self.seed = mc_data_loader.seed
 
         self.cashflow_df = mc_data_loader.cashflow_df
-        self.initial_asset_class_ser = mc_data_loader.initial_asset_class_ser
-        self.asset_class_ser = self.initial_asset_class_ser.copy(deep=True)  # Used when we iterate over starting funds values
-        self.initial_pfolio_value = self.initial_asset_class_ser.sum()
-        self.asset_allocation__ratio_ser = self.initial_asset_class_ser.div(self.initial_pfolio_value)  # allocation by asset class as a percentage of the total portfolio value
-        self.nb_assets = len(self.asset_class_ser.index)
+        self.initial_holdings_ser = mc_data_loader.initial_holdings_ser
+        self.holdings_ser = self.initial_holdings_ser.copy(deep=True)  # Used when we iterate over starting funds values
+        self.initial_pfolio_value = self.initial_holdings_ser.sum()
+        self.asset_allocation__ratio_ser = self.initial_holdings_ser.div(self.initial_pfolio_value)  # allocation by holding as a percentage of the total portfolio value
+        self.nb_assets = len(self.holdings_ser.index)
         self.overall_weighted_expected_return = mc_data_loader.overall_weighted_expected_return
         self.start_year = mc_data_loader.start_year
         self.end_year = mc_data_loader.end_year
@@ -247,11 +253,11 @@ class MontecarloSimulation:
         # Scale the initial asset classes by the assets_multiplier
         self.busted_years = []
         self.busted_cnt = 0
-        self.asset_class_ser = self.initial_asset_class_ser.mul(self.assets_multiplier, axis=0).copy(deep=True)
-        logger.debug(f"multiplier = {self.assets_multiplier:.2f} - portfolio value after reinitialization: {self.asset_class_ser.sum():,.0f}")
-        assert abs(self.asset_class_ser.sum() - self.initial_pfolio_value * self.assets_multiplier) < ROUNDING_ERROR, \
-            f"Asset class df sum does not match initial portfolio value: {self.asset_class_ser.sum():,.2f} != {self.initial_pfolio_value * self.assets_multiplier:,.2f}"
-        self.final_result_df = pd.DataFrame(index=self.asset_class_ser.index, columns=range(self.run_cnt))
+        self.holdings_ser = self.initial_holdings_ser.mul(self.assets_multiplier, axis=0).copy(deep=True)
+        logger.debug(f"multiplier = {self.assets_multiplier:.2f} - portfolio value after reinitialization: {self.holdings_ser.sum():,.0f}")
+        assert abs(self.holdings_ser.sum() - self.initial_pfolio_value * self.assets_multiplier) < ROUNDING_ERROR, \
+            f"Holdings sum does not match initial portfolio value: {self.holdings_ser.sum():,.2f} != {self.initial_pfolio_value * self.assets_multiplier:,.2f}"
+        self.final_result_df = pd.DataFrame(index=self.holdings_ser.index, columns=range(self.run_cnt))
 
         if self.cross_correlated_rvs_flag:
             self.correlated_ror_cursor = 0
@@ -268,15 +274,15 @@ class MontecarloSimulation:
         """
         self.riskless_ror = riskless_ror
         # Only 1 asset with Market Value equal to the total portfolio value
-        self.asset_class_ser = pd.Series([self.initial_pfolio_value], index=["Single Asset"], name="Market Value")
-        self.rebalance_flag = False  # needed so that we don't use initial_asset_class_ser for rebalancing
+        self.holdings_ser = pd.Series([self.initial_pfolio_value], index=["Single Asset"], name="Market Value")
+        self.rebalance_flag = False  # needed so that we don't use initial_holdings_ser for rebalancing
         self.cross_correlated_rvs_flag = False
         self.run_cnt = 1  # since stddev = 0, we only need to run 1 iteration
         self.ror_gen_list = [ArrayRandGen(self.config_manager, "Single Asset", riskless_ror, 0.0, self.rng_sequence[0][0], self.nb_years)]
         logger.info(f"initialize_data_for_riskless_ror:length of ror_gen_list: {len(self.ror_gen_list)}")
         self.busted_years = []
         self.busted_cnt = 0
-        self.final_result_df = pd.DataFrame(index=self.asset_class_ser.index, columns=range(self.run_cnt))
+        self.final_result_df = pd.DataFrame(index=self.holdings_ser.index, columns=range(self.run_cnt))
         return None
 
     def set_run_cnt(self, run_cnt: int) -> None:
@@ -289,7 +295,7 @@ class MontecarloSimulation:
         """
         Generate a new dataframe of RoR for one iteration
         generated by the generators in self.ror_gen_list or by a slice of the correlated_ror dataframe
-        :return: pd.DataFrame with row as asset classes and columns as ages - indexed to the initial asset_class_ser index
+        :return: pd.DataFrame with row as asset classes and columns as ages - indexed to the initial holdings_ser index
 
         Note: ArrayRandGen returns multipliers - ie. (1 + 0.01 * ror)
         """
@@ -307,7 +313,7 @@ class MontecarloSimulation:
             self.correlated_ror_cursor = col_end
             return ror_df
         else:  # Use ArrayRandGen to generate the RoR series
-            ror_df = pd.DataFrame(index=self.asset_class_ser.index, columns=self.year_lst)
+            ror_df = pd.DataFrame(index=self.holdings_ser.index, columns=self.year_lst)
             ror_gen_list = self.ror_gen_list_list[self.cpu_idx]
             for gener in  ror_gen_list:
                 # generator returns a list which contains the list of values for each age
@@ -324,7 +330,7 @@ class MontecarloSimulation:
         """Run one iteration of the simulation
         Calls mk_ror_df() to generate a new RoR series
         """
-        portfolio_ser = pd.Series(self.asset_class_ser).copy(deep=True)
+        portfolio_ser = pd.Series(self.holdings_ser).copy(deep=True)
         # logger.info(f"portfolio value at start of iteration: {portfolio_ser.sum():,.2f}")
 
         busted_flag = False
@@ -380,7 +386,7 @@ class MontecarloSimulation:
         else:
             # Rebalance the portfolio based on rebalance flag
             if self.rebalance_flag:
-                pfolio_ser = self.initial_asset_class_ser.mul(adjusted_pfolio_value / self.initial_pfolio_value, axis=0)
+                pfolio_ser = self.initial_holdings_ser.mul(adjusted_pfolio_value / self.initial_pfolio_value, axis=0)
             else:
                 pfolio_ser = pfolio_ser.mul(adjusted_pfolio_value / pfolio_value, axis=0)
             return pfolio_ser, False
@@ -398,7 +404,7 @@ class MontecarloSimulation:
             self.generate_correlated_ror()
         self.busted_years = []
         self.busted_cnt = 0
-        self.final_result_df = pd.DataFrame(index=self.asset_class_ser.index, columns=range(self.run_cnt))
+        self.final_result_df = pd.DataFrame(index=self.holdings_ser.index, columns=range(self.run_cnt))
         for itr in range(self.run_cnt):
             final_portfolio_ser, busted_flag, busted_year = self.run_one_iter()
             self.final_result_df[itr] = final_portfolio_ser
@@ -419,7 +425,8 @@ class MontecarloSimulation:
 
 def main(cmd_line: list[str]) -> None:
     config_manager = ConfigurationManager(cmd_line)
-    mc_data_loader = MontecarloSimulationDataLoader(config_manager)
+    capital_model = CapitalModelLoader(config_manager).select_models()[0]  # first model - or the one set by --capm
+    mc_data_loader = MontecarloSimulationDataLoader(config_manager, capital_model)
     montecarlo_simulation = MontecarloSimulation(config_manager, mc_data_loader, 0)  # cpu_idx = 0
     # Run the simulation with a riskless RoR -> find the minimum portfolio value that will still be successful
     keep_running_flag = True 

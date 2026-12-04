@@ -12,35 +12,42 @@ Financial Plan
       
    3. if either of the above is updated: 
       1. Map holdings to positions by asset class. `WFA_to_positions.py`: Find the most recent holdings file, and aggregate positions by ETF ticker - save in `Positions_YYYY_mm_dd.xlsx`: 1 row per ticker with number of shares and market value (computed at the time when the holdings file was downloaded)
-      2. Run `map_etf_asset_class.py`
-         1. Update ETF- to-asset-class mapping -> `etf_asset_class_map_YYYY_mm_dd.xlsx`
-         2. Map portfolio to assset classes (from tickers) -> `portfolio_by_Asset_class_YYYY_mm_dd.xlsx`
+      2. Run `map_etf_asset_class.py`. It maps the tickers for each asset-class model (Morningstar, JPM). Use `--capm morningstar` or `--capm jpm` to map one model only.
+         1. Update ETF- to-asset-class mapping -> `Data/<Model>/etf_asset_class_map*_YYYY_mm_dd.xlsx`
+         2. Map portfolio to assset classes (from tickers) -> `Data/<Model>/portfolio_by_Asset_class_YYYY_mm_dd.xlsx`. The date is the date of the Positions file.
+      3. Run `holdings_cross_corr.py` for the Cross_Corr model -> `Data/Cross_Corr/holdings_cross_corr_out_YYYY_mm_dd.xlsx`
       
    4. Load expected cashflow from latest Envision/Money file - don't recompute if the cashflow data  has not changed.  `extract_outflows_from_lifeplan.py` `/Users/bfraenkel/Documents/Home/Finances/WFAdvisors/Envision_and_Performance` - format: `fraenkel.davis.life.plan.m{m}.d{d}.yy.pdf`  (month and day can be 1 or 2 digits). Output: `./Data/WFA_life_plan_YYYY_MM_DD.xlsx`
    
-2. Run Monte Carlo Simulation
-   1. Load config
-      1. Inputs are in `./Data: 
-         1. Positions (by asset class)
-         2. Stats for selected Capital Markets Models
+2. Run Monte Carlo Simulation: `src/run_montecarlo_simulation.py`
+   1. Load config. The capital markets models are in `[CapitalModelLoader.models]` of `run_montecarlo_simulation.toml`.
+      1. Inputs are in `./Data`:
+         1. Portfolio of each model: by asset class (Morningstar, JPM) or by ticker (Cross_Corr, the Positions file)
+         2. Stats of each model
          3. Life plan cashflow
-
-   2. Generate N portfolios of asset class, $_amount for each of the Asset Capital MarketsModels - (N=nb_cpu)
-   3. For each of the Asset Class Statistics Models, generate sequences of RoR - Use `cross_correlated_rvs_flag` , if asset cross correlations are available (unless command line disables it)
-   4. Run simulation with cashflows and portfolio for each model
-   5. Show results for each model
+   2. Check the inputs. The program logs an error and stops before any simulation if a model's mapped file is missing or older than the newest `Positions_YYYY_mm_dd.xlsx`. The error names the program to run.
+   3. For each model, in order (Morningstar, JPM, Cross_Corr):
+      1. Generate sequences of RoR - Use `cross_correlated_rvs_flag`
+      2. Run the simulation with N = `nb_cpu` worker processes, and adjust the assets multiplier until the confidence level reaches the target
+   4. Show a summary table: one row per model
 
 
 ### Options / Flags
 
 * `rebalance_flag` if True [default **??**], assets are rebalanced to initial allocation each year
 * `cross_correlated_rvs_flag` Determines whether we use Morningstar stats as is (false) or if we create cross-correlated RoR ===> **modify** so that by default we use cross correlation for the models that have it with option to disable it
-* Asset_class_model: only run the specified Asset Class Statistics Model
+* `--capm <model>`: run one capital markets model only: `morningstar`, `jpm` or `cross_corr` (case is ignored). Without `--capm`, the program runs all the models.
 * "make it work": i.e. adjust spending in down years
 
-## New Version - Using_Cross_Corr
+## Code Layout
 
-In the **`Using_Cross_Corr`** folder, a new version of `run_montecarlo_simulation.py` runs using statistics computed on the Tickers directly - rather than mapping tickers to Asset Classes (like Morningstar) and then using the statistics of the Asset Classes to run the simulation. 
+* `src/`: the current code. All `.toml` paths are relative to `src/`, so you can run the programs from any folder.
+* `src_2026_12_03/`: archive of `src/` before the merge of the `Using_Cross_Corr` version (12/03/2026).
+* `tests/`: the test suite. Run `pytest tests`.
+
+## Cross_Corr Model (was `Using_Cross_Corr`)
+
+The Cross_Corr model runs using statistics computed on the Tickers directly - rather than mapping tickers to Asset Classes (like Morningstar) and then using the statistics of the Asset Classes to run the simulation. It was a separate version in `src/Using_Cross_Corr`. It is now one of the models of `src/run_montecarlo_simulation.py`.
 
 The main motivations for this are:
 

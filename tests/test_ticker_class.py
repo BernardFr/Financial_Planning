@@ -4,15 +4,15 @@ Tests for Ticker: reading the positions file, Yahoo symbol mapping,
 the stale-cache fallback when a download fails, and return statistics.
 """
 from datetime import date
+import sys
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
-CODE_DIR = Path(__file__).resolve().parent.parent / "src" / "Using_Cross_Cor"
-from code_dir_isolation import use_code_dir  # noqa: E402
-use_code_dir(CODE_DIR)
+SRC_DIR = Path(__file__).resolve().parent.parent / "src"
+sys.path.insert(0, str(SRC_DIR))  # import the modules of src/
 
 from file_cache import FileCache  # noqa: E402
 import holdings_cross_corr as hcc  # noqa: E402

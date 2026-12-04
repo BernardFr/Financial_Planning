@@ -16,7 +16,7 @@ from pathlib import Path
 
 import anthropic
 from configuration_manager_class import ConfigurationManager
-from logger import logger    
+from custom_logger import custom_logger as logger, setup_logger
 
 DEFAULT_REFRESH_DAYS = 7
 
@@ -34,7 +34,7 @@ class ClaudeModelManager:
         self.model   = self.config["model"]
         self.max_tokens = self.config["max_tokens"]                         # short structured answer; no need for more
         self.model_recheck_days = self.config["model_recheck_days"]                   # only re-validate/auto-select model once every N days
-        self.model_cache_file = self.config["model_cache_file"]  # stores last validated model + timestamp
+        self.model_cache_file = str(config_manager.resolve_path(self.config["model_cache_file"]))  # last validated model + timestamp
 
     def resolve_model(self) -> str:
         """Validate configured model or auto-select one, then update cache and cfg."""
@@ -216,6 +216,7 @@ class ClaudeModelManager:
 
 
 def main(cmd_line: list[str]) -> str:
+    setup_logger(Path(cmd_line[0]).stem)  # log level from [meta] log_level in <prog>.toml
     config_manager = ConfigurationManager(cmd_line)
     model_manager = ClaudeModelManager(config_manager)
     

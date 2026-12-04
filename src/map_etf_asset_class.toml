@@ -1,5 +1,6 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# etf_classifier.toml  –  Configuration for map_etf_asset_class.py
+# Configuration for map_etf_asset_class.py
+# Relative paths start at the folder of this file (src/)
 # ─────────────────────────────────────────────────────────────────────────────
 [default]
 
@@ -12,14 +13,7 @@ PLT_STYLE = 'seaborn-v0_8-deep'
 model   = "claude-sonnet-4-6"            # newer model; startup validation will verify availability
 max_tokens = 256                         # short structured answer; no need for more
 request_delay_s   = 1      # polite delay between ETF requests
-
-# NOTE: there is a typo in cols on the web
-# morningstar_corr_url = "https://admainnew.morningstar.com/webhelp/Practice/Plans/Correlation_Matrix_of_the_14_Asset_Classes.htm"
-# url_stats = "https://admainnew.morningstar.com/webhelp/dialog_boxes/cs_db_editassumptions.htm"
-morningstar_directory = './Data'
-morningstar_file_prefix = 'Morningstar_asset_stats'
-morningstar_date_format = "%Y_%m_%d"
-morningstar_sheet_name = "Stats"
+stats_date_format = "%Y_%m_%d"
 
 
 # ── Prompts ───────────────────────────────────────────────────────────────────
@@ -27,7 +21,7 @@ morningstar_sheet_name = "Stats"
 
 system_prompt = """
 You are a financial data specialist. Your only job is to map an ETF to exactly
-one asset class from the Morningstar Expanded list. You are strict: you never
+one asset class from the {model_long_label} Expanded list. You are strict: you never
 invent asset classes, you always return one of the exact strings provided.
 
 Common abbreviations used in ETF category names:
@@ -47,17 +41,17 @@ Common abbreviations used in ETF category names:
   Corp = Corporate
   Non-US = International / ex-US / ex-USA
 
-Morningstar Expanded asset classes (choose exactly one):
-{morningstar_categories}
+{model_label} Expanded asset classes (choose exactly one):
+{categories}
 
-This list is intentionally broad (only ~14 buckets), so many ETFs will not be
+{list_note}
 a perfect fit. Always choose the closest matching bucket rather than
 returning null - reserve null for assets that have no reasonable equity,
 bond, cash, commodity, or real estate analog (e.g. crypto, currencies,
 leveraged/inverse funds, options-income/derivative-based funds).
 
 Closest-match guidance for common edge cases:
-  - Broad / "Total" / "Aggregate" / "Core" bond funds spanning multiple
+{extra_guidance}  - Broad / "Total" / "Aggregate" / "Core" bond funds spanning multiple
     credit qualities and durations -> "U.S. Investment Grade Bonds"
     (investment-grade issues dominate these funds by weight).
   - Convertible bond and preferred stock funds (hybrid debt/equity,
@@ -72,7 +66,7 @@ Closest-match guidance for common edge cases:
 
 Respond with ONLY a JSON object and nothing else:
 {
-  "asset_class": "<exact Morningstar class name>",
+  "asset_class": "<exact {model_label} class name>",
   "confidence": "high" | "medium" | "low",
   "reasoning": "<one sentence>"
 }
@@ -84,7 +78,7 @@ category_match = """
 ETF ticker : {ticker}
 ETF category: {category}
 
-Map this ETF to the single best-matching Morningstar Expanded asset class.
+Map this ETF to the single best-matching {model_label} Expanded asset class.
 """
 
 # Step 2: full context prompt (fallback when category alone is ambiguous)
@@ -94,7 +88,7 @@ ETF category: {category}
 ETF themes  : {themes}
 
 Use the category and themes together to map this ETF to the single
-best-matching Morningstar Expanded asset class.
+best-matching {model_label} Expanded asset class.
 The names usually include references to a region (US, Foreign, Emerging), the type of asset (stock, bond), the type of underlying securities in the ETF (large cap, mid-cap, small cap, government, corporate) and optionally type of stock (growth, value) - these can be matched with the information in "themes"
 """
 
@@ -107,19 +101,54 @@ timeout_ms        = 60000  # Playwright navigation timeout
 
 # ── MapETFToAssetClass ────────────────────────────────────────────────────────────────────
 [MapETFToAssetClass]
-# Tickers mapped from this table, never sent to Claude - e.g. individual stocks, which are not ETFs
-fixed_mappings = { 'BRK.B' = 'U.S. Lg Cap Val' }
-input_directory = './Data'
+input_directory = '../Data'  # Positions file, and the statistics files of the capital models
 positions_file_prefix = 'Positions'
 positions_date_format = "%Y_%m_%d"
-output_directory = './Data/Morningstar'  # ETF map and portfolio_by_Asset_class files
-output_file_prefix = 'etf_asset_class_map'
 maps_date_format = "%Y_%m_%d"
-morningstar_url = "https://admainnew.morningstar.com/webhelp/dialog_boxes/cs_db_editassumptions.htm"
+
+# ── Capital markets models ────────────────────────────────────────────────────
+# Without --capm, the program maps the models below, in this order. --capm <name> maps one model (case is ignored).
+# stats_file_prefix: statistics file (relative to input_directory) - its asset classes are the valid answers
+# output_directory: ETF map and portfolio_by_Asset_class files - read by run_montecarlo_simulation.py
+# fixed_mappings: tickers mapped from this table, never sent to Claude - e.g. individual stocks, which are not ETFs
+# use_category_fast_path: ask Claude with the ETF category only first, then with the themes if needed
+# result_columns: column order of a new ETF map file
+# list_note, extra_guidance: model-specific text in the system prompt
+[capital_models.Morningstar]
+model_label = "Morningstar"
+model_long_label = "Morningstar"  # first mention in the system prompt
+stats_file_prefix = 'Morningstar/Morningstar_asset_stats'
+stats_sheet_name = "Stats"
+output_directory = '../Data/Morningstar'
+output_file_prefix = 'etf_asset_class_map'
+fixed_mappings = { 'BRK.B' = 'U.S. Lg Cap Val' }
+use_category_fast_path = true
+result_columns = ["Ticker", "category", "themes", "Asset_class", "confidence", "reasoning", "match_step"]
+list_note = "This list is intentionally broad (only ~14 buckets), so many ETFs will not be"
+extra_guidance = ""
+# Source of the statistics: https://admainnew.morningstar.com/webhelp/dialog_boxes/cs_db_editassumptions.htm
+
+[capital_models.JPM]
+model_label = "JPM"
+model_long_label = "JP Morgan Chase (JPM)"  # first mention in the system prompt
+stats_file_prefix = 'JPM/jpm_capital_markets_stats'
+stats_sheet_name = "Stats"
+output_directory = '../Data/JPM'
+output_file_prefix = 'etf_asset_class_map_jpm'
+fixed_mappings = { 'BRK.B' = 'U.S. Large Cap' }
+use_category_fast_path = false
+result_columns = ["Ticker", "Asset_class", "category", "themes", "confidence", "reasoning", "match_step"]
+list_note = "Many ETFs will not be"
+extra_guidance = """  - Use the "Asset Type" column to inform mapping to bond, stock, or other
+"""
 
 
 [ClaudeModelManager]
 model   = "claude-sonnet-4-6"            # newer model; startup validation will verify availability
 max_tokens = 256                         # short structured answer; no need for more
 model_recheck_days = 14                   # only re-validate/auto-select model once every N days
-model_cache_file = "./claude_model_cache.json"  # stores last validated model + timestamp
+model_cache_file = "../claude_model_cache.json"  # stores last validated model + timestamp
+
+[meta]
+# Starting log level for custom_logger: DEBUG, INFO, WARNING, ERROR or CRITICAL
+log_level = "INFO"

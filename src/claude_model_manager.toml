@@ -1,3 +1,4 @@
+# Relative paths start at the folder of this file (src/)
 # ─────────────────────────────────────────────────────────────────────────────
 # claude_model_manager.toml  –  Configuration Claude Model Manager
 # ─────────────────────────────────────────────────────────────────────────────
@@ -10,4 +11,8 @@ PLT_STYLE = 'seaborn-v0_8-deep'
 model   = "claude-sonnet-4-6"            # newer model; startup validation will verify availability
 max_tokens = 256                         # short structured answer; no need for more
 model_recheck_days = 14                   # only re-validate/auto-select model once every N days
-model_cache_file = "./claude_model_cache.json"  # stores last validated model + timestamp
+model_cache_file = "../claude_model_cache.json"  # stores last validated model + timestamp
+
+[meta]
+# Starting log level for custom_logger: DEBUG, INFO, WARNING, ERROR or CRITICAL
+log_level = "INFO"

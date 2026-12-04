@@ -1,22 +1,24 @@
 #!/usr/local/bin/python3
 """
-map_etf_Asset_class.py
+map_etf_asset_class.py
 
-Maps a list of ETFs to Morningstar Expanded asset classes using:
-  1. ETF category from etfdb.com  (fast path — name-similarity match via Claude)
+Maps the ETFs of the newest Positions file to the asset classes of each capital markets model (Morningstar, JPM), using:
+  1. ETF category from etfdb.com  (fast path, if use_category_fast_path - name-similarity match via Claude)
   2. ETF Database Themes table     (fallback if category alone is ambiguous)
 
-Matching is delegated to Claude (model/prompt configured in etf_classifier.toml).
-Results are written to a CSV file.
+Matching is delegated to Claude (model/prompt configured in map_etf_asset_class.toml).
+The models and their differences are in the [capital_models.<Name>] tables of map_etf_asset_class.toml.
+For each model, writes the ETF map and portfolio_by_Asset_class_<Positions date>.xlsx - the input of
+run_montecarlo_simulation.py.
 
 Requirements:
     pip install playwright anthropic openpyxl
     playwright install chromium
 
 Usage:
-    python map_etf_Asset_class.py                     # uses etf_classifier.toml
-    python map_etf_Asset_class.py --config my.toml
-    python map_etf_Asset_class.py --tickers SPY QQQ   # override ticker list
+    python map_etf_asset_class.py                     # maps every model in map_etf_asset_class.toml
+    python map_etf_asset_class.py --capm jpm          # maps one model (case is ignored)
+    python map_etf_asset_class.py --tickers SPY QQQ   # classify these tickers only - no files are written
 """
 
 import argparse
@@ -32,12 +34,13 @@ import anthropic
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
 from configuration_manager_class import ConfigurationManager
 from find_most_recent import find_most_recent
-from logger import logger
+from custom_logger import custom_logger as logger, setup_logger
 from utilities import clean_excel_text
 from claude_model_manager import ClaudeModelManager, ModelSelectionError
 from etf_mapping_merge import ask_keep_new_mapping, ask_reuse_existing_mappings, apply_fixed_mappings, merge_mappings, KeepNewMapping
 
 BASE_RESULT_FIELDS = [ "Ticker", "Category", "AssetClass", "Confidence", "Reasoning", "MatchStep" ]
+CAPITAL_MODELS_SECTION = "capital_models"  # [capital_models.<Name>] tables of map_etf_asset_class.toml
 
 # ── Data classes ─────────────────────────────────────────────────────────────
 
@@ -60,6 +63,36 @@ class ClassificationResult:
     MatchStep:    str   # "rules" | "category" | "themes" | "unmatched"
 
 
+@dataclass(frozen=True)
+class MappingModel:
+    """Settings of one capital markets model - a [capital_models.<Name>] table of map_etf_asset_class.toml"""
+    name:                   str
+    model_label:            str   # model name in the prompts
+    model_long_label:       str   # model name at its first mention in the system prompt
+    stats_file_prefix:      str   # statistics file, relative to input_directory - its asset classes are the valid answers
+    stats_sheet_name:       str
+    output_directory:       str   # ETF map and portfolio_by_Asset_class files
+    output_file_prefix:     str   # ETF map file
+    fixed_mappings:         dict[str, str]  # tickers never sent to Claude
+    use_category_fast_path: bool  # ask with the ETF category only first
+    result_columns:         list[str]  # column order of a new ETF map file
+    list_note:              str   # model-specific text in the system prompt
+    extra_guidance:         str   # model-specific text in the system prompt
+
+
+def load_mapping_models(config_manager: ConfigurationManager, capm: str | None) -> list[MappingModel]:
+    """All the models in the configuration, in order - or only the model named by capm (case is ignored)"""
+    model_lst = [MappingModel(name=name, **model_config)
+                 for name, model_config in config_manager.full_config[CAPITAL_MODELS_SECTION].items()]
+    if capm is None:
+        return model_lst
+    selected_lst = [model for model in model_lst if model.name.lower() == capm.lower()]
+    if not selected_lst:
+        logger.error(f"Unknown capital model {capm!r} - use one of: {[model.name for model in model_lst]}")
+        sys.exit(1)
+    return selected_lst
+
+
 def get_claude_model(config_manager: ConfigurationManager) -> str:
     """Helper to resolve the Claude model to use from config, with error handling."""
     model_manager = ClaudeModelManager(config_manager)
@@ -73,17 +106,17 @@ def get_claude_model(config_manager: ConfigurationManager) -> str:
 
 
 class MapETFToAssetClass:
-    """ MAP ETF positions to Asset Classes."""
-    def __init__(self, config_manager: ConfigurationManager) -> None:
+    """ MAP ETF positions to the Asset Classes of one capital markets model."""
+    def __init__(self, config_manager: ConfigurationManager, mapping_model: MappingModel) -> None:
         self.config_manager = config_manager
         self.config = self.config_manager.get_class_config(self.__class__.__name__)
-        self.script_directory = Path(__file__).resolve().parent
-        self.input_directory = self.config["input_directory"]
-        self.output_directory = self.config["output_directory"]
-        self.output_file_prefix = self.config["output_file_prefix"]
+        self.mapping_model = mapping_model
+        self.input_directory = str(config_manager.resolve_path(self.config["input_directory"]))
+        self.output_directory = str(config_manager.resolve_path(mapping_model.output_directory))
+        self.output_file_prefix = mapping_model.output_file_prefix
         self.maps_date_format = self.config["maps_date_format"]
         # Tickers whose asset class is set in the config and never sent to Claude (e.g. individual stocks such as BRK.B)
-        self.fixed_mappings: dict[str, str] = dict(self.config.get("fixed_mappings", {}))
+        self.fixed_mappings: dict[str, str] = dict(mapping_model.fixed_mappings)
         self.reuse_existing = True  # set by get_tickers()
 
         self.positions_file_prefix = str(self.config["positions_file_prefix"])
@@ -258,7 +291,7 @@ class MapETFToAssetClass:
                 "match_step": r.MatchStep,
             }
             for r in results
-        ])
+        ], columns=self.mapping_model.result_columns)
         # Make sure that new_results_df has the same columns as the existing mapped file, if it exists, to avoid issues when appending.
         if previous_map_flag:
                 missing_cols = set(self.df_mapped.columns) - set(new_results_df.columns)
@@ -482,22 +515,25 @@ class ETFDataScraper:
 
 class ClaudeClassifier:
     """
-    Use Claude to classify ETFs to Morningstar asset classes based on category and themes.    
+    Use Claude to classify ETFs to the asset classes of one capital markets model based on category and themes.
     Returns (Asset_class, confidence, reasoning, match_step).
     match_step is "rules", "category", "themes", or "unmatched".
     """
-    def __init__(self, config_manager: ConfigurationManager) -> None:
+    def __init__(self, config_manager: ConfigurationManager, mapping_model: MappingModel) -> None:
         self.config_manager = config_manager
+        self.mapping_model = mapping_model
         self.config = self.config_manager.get_class_config(self.__class__.__name__)          
         self.client  = anthropic.Anthropic()   # reads ANTHROPIC_API_KEY from env
         self.max_tokens = self.config["max_tokens"]
         self.request_delay_s   = self.config.get("request_delay_s", 1)      # polite delay between ETF requests
 
         self.prompt_cfg = self.config_manager.get_class_config("Prompts")
-        self.system_prompt = self.prompt_cfg["system_prompt"]
-        self.full_match_prompt = self.prompt_cfg["full_match"]
-        self.category_match_prompt = self.prompt_cfg["category_match"]
-        self.morningstar_categories = self._get_morningstar_categories()
+        # {model_label} is filled in now; the user prompts keep {ticker}, {category}, ... for str.format()
+        self.system_prompt = (self.prompt_cfg["system_prompt"].replace("{model_long_label}", mapping_model.model_long_label)
+                              .replace("{model_label}", mapping_model.model_label))
+        self.full_match_prompt = self.prompt_cfg["full_match"].replace("{model_label}", mapping_model.model_label)
+        self.category_match_prompt = self.prompt_cfg["category_match"].replace("{model_label}", mapping_model.model_label)
+        self.categories = self._get_categories()
 
         try:
             self.claude_model = get_claude_model(config_manager)
@@ -507,9 +543,11 @@ class ClaudeClassifier:
             sys.exit(1)
             return None
         
-        # Insert the morningstar categories into the prompts
-        self.system_prompt = self.system_prompt.replace("{morningstar_categories}", ", ".join(self.morningstar_categories))
-        logger.info(f"System prompt after inserting Morningstar categories:\n{self.system_prompt}")
+        # Insert the model's categories and model-specific text into the system prompt (str.replace: the prompt has JSON braces)
+        self.system_prompt = (self.system_prompt.replace("{categories}", ", ".join(self.categories))
+                              .replace("{list_note}", mapping_model.list_note)
+                              .replace("{extra_guidance}", mapping_model.extra_guidance))
+        logger.info(f"System prompt after inserting {mapping_model.model_label} categories:\n{self.system_prompt}")
 
     @staticmethod
     def _first_matching_rule( rules: list[tuple[bool, str, str]] ) -> tuple[str | None, str]:
@@ -518,22 +556,24 @@ class ClaudeClassifier:
                 return Asset_class, reason
         return None, ""
     
-    def _get_morningstar_categories(self) -> List[str]:
-        # Find the most recent Morningstar stats file to extract the list of valid Morningstar asset classes for prompt injection.
+    def _get_categories(self) -> List[str]:
+        # Find the most recent stats file of the model to extract the list of valid asset classes for prompt injection.
+        label = self.mapping_model.model_label
+        stats_directory = self.config_manager.resolve_path(self.config_manager.get_class_config("MapETFToAssetClass")["input_directory"])
         stats_file, date_str = find_most_recent(
-            self.config["morningstar_directory"],
-            filename_prefix=self.config["morningstar_file_prefix"].rstrip("*."),
-            date_format=self.config["morningstar_date_format"])
+            str(stats_directory),
+            filename_prefix=self.mapping_model.stats_file_prefix.rstrip("*."),
+            date_format=self.config["stats_date_format"])
         if not stats_file:
-            logger.error(f"No Morningstar stats file found with prefix '{self.config['morningstar_file_prefix']}' in {self.config['morningstar_directory']}")
+            logger.error(f"No {label} stats file found with prefix '{self.mapping_model.stats_file_prefix}' in {stats_directory}")
             sys.exit(1)
-        logger.info(f"Most recent Morningstar stats file: {stats_file} (date: {date_str})")
+        logger.info(f"Most recent {label} stats file: {stats_file} (date: {date_str})")
         try:
-            ms_stats = clean_excel_text(pd.read_excel(stats_file, sheet_name=self.config["morningstar_sheet_name"], header=0, index_col=0))
-            idx = ms_stats.index.tolist()
-            logger.info(f"Extracted Morningstar asset classes for prompt injection:\n{idx}")
+            stats_df = clean_excel_text(pd.read_excel(stats_file, sheet_name=self.mapping_model.stats_sheet_name, header=0, index_col=0))
+            idx = stats_df.index.tolist()
+            logger.info(f"Extracted {label} asset classes for prompt injection:\n{idx}")
         except Exception as e:
-            logger.error(f"Error extracting Morningstar categories from {stats_file}: {e}")
+            logger.error(f"Error extracting {label} categories from {stats_file}: {e}")
             sys.exit(1)
         
         return idx  
@@ -609,7 +649,7 @@ class ClaudeClassifier:
         #     return rule_Asset_class, "high", rule_reason, "rules"
 
         # ── Step 2: category-only (fast path) ────────────────────────────────────
-        if etf_data.Category:
+        if self.mapping_model.use_category_fast_path and etf_data.Category:
             user_msg = self.category_match_prompt.format(
                 ticker=etf_data.Ticker,
                 category=etf_data.Category,
@@ -782,7 +822,7 @@ def map_positions_to_Asset_classes(positions_file: str, etf_Asset_class_map_file
         agg_df = merged_df.groupby("Asset_class")["Market Value"].sum().reset_index()
 
         # Save to output file
-        # Saved next to the ETF map (Morningstar-specific)
+        # Saved next to the ETF map of the model - where the Monte Carlo simulation reads it
         output_file = str(Path(etf_Asset_class_map_file).parent / f"portfolio_by_Asset_class_{date_str}.xlsx")
         agg_df.to_excel(output_file, index=False)
         logger.info(f"Portfolio by asset class saved → {output_file}")
@@ -802,24 +842,17 @@ def map_positions_to_Asset_classes(positions_file: str, etf_Asset_class_map_file
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 
-def main(cmd_line: list[str]) -> None:
-    parser = argparse.ArgumentParser(description="Map ETFs to Morningstar asset classes.")
-    parser.add_argument("--tickers", nargs="+", help="Override ticker list from config")
-    args = parser.parse_args()
-    from_cli_tickers = args.tickers is not None
-    if from_cli_tickers:  # remover --tickers from cmd_line for config manager
-        cmd_line = [arg for arg in cmd_line if arg not in ("--tickers",) and arg not in args.tickers]  
-        logger.info(f"Tickers provided via command line: {', '.join(args.tickers)}")
-
-    config_manager = ConfigurationManager(cmd_line)
-    etf_mapper = MapETFToAssetClass(config_manager)
-    etf_scraper = ETFDataScraper(config_manager)
-    claude_classifier = ClaudeClassifier(config_manager)    
-
+def map_capital_model(config_manager: ConfigurationManager, mapping_model: MappingModel, etf_scraper: ETFDataScraper,
+                      cli_ticker_lst: list[str] | None) -> None:
+    """Map the ETFs to the asset classes of one capital markets model, and write its portfolio_by_Asset_class file"""
+    logger.info(f"==== Capital model: {mapping_model.name} ====")
+    unmatched_etfs.clear()  # messages of this model only
+    etf_mapper = MapETFToAssetClass(config_manager, mapping_model)
+    claude_classifier = ClaudeClassifier(config_manager, mapping_model)
 
     # 1. Get tickers to classify (either from CLI or from positions file)
-    if from_cli_tickers:
-        tickers_to_map = [t.upper() for t in args.tickers]
+    if cli_ticker_lst is not None:
+        tickers_to_map = [t.upper() for t in cli_ticker_lst]
         logger.info(f"Classifying {len(tickers_to_map)} tickers from command line: {', '.join(tickers_to_map)}")
     else:
         reuse_existing = ask_reuse_existing_mappings(etf_mapper.mapped_file) if etf_mapper.mapped_file else True
@@ -833,10 +866,10 @@ def main(cmd_line: list[str]) -> None:
         results = claude_classifier.run(etf_scraper, tickers_to_map)
 
         # 3 — Save results (skip for ad-hoc CLI ticker runs)
-        if from_cli_tickers:
+        if cli_ticker_lst is not None:
             logger.info("\nSkipping file save because tickers were provided via --tickers.")
         else:
-            etf_Asset_class_map_file = etf_mapper.save_results(results)    
+            etf_mapper.save_results(results)
 
         # 4 — Print unmatched messages (if any) before exit
         if unmatched_etfs:
@@ -848,12 +881,28 @@ def main(cmd_line: list[str]) -> None:
         unmatched = len(results) - matched
         logger.info(f"\nSummary: {matched} matched, {unmatched} unmatched out of {len(results)} ETFs.")
 
-    # Map the Positions to their asset classes,and aggregate market values by asset class, save to output file, and print summary of asset class distribution.
-    # find the most recent mapped file to use for mapping positions to asset classes
-    etf_Asset_class_map_file, _ = find_most_recent(etf_mapper.output_directory, etf_mapper.output_file_prefix)
-    positions_file, _ = find_most_recent(etf_mapper.input_directory, etf_mapper.positions_file_prefix, etf_mapper.positions_date_format)
-    portfolio_by_Asset_class_file = map_positions_to_Asset_classes(positions_file, etf_Asset_class_map_file, date_str, etf_mapper.fixed_mappings) # pyright: ignore[reportPossiblyUnboundVariable, reportArgumentType]
-    logger.info(f"Done! Portfolio by asset class saved to: {portfolio_by_Asset_class_file}")
+    # Map the Positions to their asset classes, aggregate market values by asset class, save to output file, and print
+    # summary of asset class distribution - not for ad-hoc CLI ticker runs, which do not read the positions file
+    if cli_ticker_lst is None:
+        etf_Asset_class_map_file, _ = find_most_recent(etf_mapper.output_directory, etf_mapper.output_file_prefix)
+        positions_file, _ = find_most_recent(etf_mapper.input_directory, etf_mapper.positions_file_prefix, etf_mapper.positions_date_format)
+        portfolio_by_Asset_class_file = map_positions_to_Asset_classes(str(positions_file), str(etf_Asset_class_map_file), date_str, etf_mapper.fixed_mappings)
+        logger.info(f"Done! Portfolio by asset class saved to: {portfolio_by_Asset_class_file}")
+
+
+def main(cmd_line: list[str]) -> None:
+    setup_logger(Path(cmd_line[0]).stem)  # log level from [meta] log_level in <prog>.toml
+    parser = argparse.ArgumentParser(description="Map ETFs to the asset classes of each capital markets model.")
+    parser.add_argument("--tickers", nargs="+", help="Override ticker list from config")
+    parser.add_argument("--capm", help="Map one capital markets model only, e.g. morningstar or jpm")
+    args = parser.parse_args(cmd_line[1:])
+    if args.tickers is not None:
+        logger.info(f"Tickers provided via command line: {', '.join(args.tickers)}")
+
+    config_manager = ConfigurationManager(cmd_line[:1])  # the options are read above
+    etf_scraper = ETFDataScraper(config_manager)
+    for mapping_model in load_mapping_models(config_manager, args.capm):
+        map_capital_model(config_manager, mapping_model, etf_scraper, args.tickers)
 
 
 if __name__ == "__main__":

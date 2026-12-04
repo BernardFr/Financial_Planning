@@ -5,9 +5,9 @@ import pandas as pd
 import datetime as dt
 import matplotlib.pyplot as plt
 from matplotlib.ticker import FuncFormatter
-from matplotlib.backends.backend_pdf import PdfPages
-from logger import logger
+from custom_logger import custom_logger as logger
 import inspect
+from typing import Any, NoReturn, cast
 Money_format = '$#,##0.00_);[Red]($#,##0.00)'  # Excel cell number format for dollar values
 Zoom_level = 110
 XL_col_width = 11  # Width of a column for $ in Excel
@@ -17,6 +17,7 @@ Money_format = '$#,##0.00_);[Red]($#,##0.00)'  # Excel cell number format for do
 Zoom_level = 110
 XL_col_width = 11  # Width of a column for $ in Excel
 XL_col_1_width = 18  # Width of 1st column
+UNKNOWN_CALLER = "<unknown>"  # error_exit: when the calling function cannot be found
 
 def clean_text(value):
     """Strip non-printable/non-ASCII characters (e.g. Excel's non-breaking spaces, smart
@@ -65,12 +66,14 @@ def my_age(dob: str) -> int:
 
 
 
-def error_exit(error_message: str) -> None:
+def error_exit(error_message: str) -> NoReturn:
     """ Exit the program with an error message """
     # Find the function name that called this function  
-    calling_function = inspect.currentframe().f_back.f_code.co_name
+    frame = inspect.currentframe()
+    caller = frame.f_back if frame is not None else None
+    calling_function = caller.f_code.co_name if caller is not None else UNKNOWN_CALLER
     logger.error(f"{calling_function} - {error_message}")
-    exit(-1)
+    sys.exit(-1)
 
 def make_date_string() -> str:
     return dt.datetime.strftime(dt.datetime.now(), "%Y-%m-%d")
@@ -99,7 +102,7 @@ def linear_transform_on_matrix(col, v, w):
     return pd.Series([float(x * y + z) for x, y, z in zip(col.values, v.values, w.values)])
 
 
-def print_df(df: pd.DataFrame, msg: str = None) -> None:
+def print_df(df: pd.DataFrame, msg: str | None = None) -> None:
     """ Print troubleshooting info on a DF """
     if msg is not None:
         print(f"{msg}\n{len(df.index)} rows")
@@ -157,7 +160,7 @@ def print_out(outfile, msg='\n'):
     return
 
 
-def write_nice_df_2_xl(xlw: pd.ExcelWriter, df: pd.DataFrame, sheet: str, index: bool = False, mv_last: int = None) -> None:
+def write_nice_df_2_xl(xlw: pd.ExcelWriter, df: pd.DataFrame, sheet: str, index: bool = False, mv_last: int | None = None) -> None:
     """
     Writes to an Excel worksheet and formats nicely a DF whose values represent $
     """
@@ -165,7 +168,7 @@ def write_nice_df_2_xl(xlw: pd.ExcelWriter, df: pd.DataFrame, sheet: str, index:
         df = mv_last_n_col_to_front(df, mv_last)
     df.to_excel(xlw, sheet_name=sheet, float_format='%.2f', header=True, index=index)
     # Format the data in the worksheet
-    workbook = xlw.book
+    workbook = cast(Any, xlw.book)  # xlsxwriter Workbook (add_format) - requires engine='xlsxwriter'
     money_fmt = workbook.add_format({'num_format': Money_format})
     # bg_color does not seem to work
     header_row_fmt = workbook.add_format({'bold': True, 'align': 'center'})
@@ -208,7 +211,7 @@ def tick_format_w_dollar(x, pos):
     return "${:,.0f}".format(x)
 
 
-def plot_with_rails(df: pd.DataFrame, title: str = None, plt_file: str = None, rails: bool = False, dollar: bool = False, plot_flag: bool = False) -> None:
+def plot_with_rails(df: pd.DataFrame, title: str | None = None, plt_file: str | None = None, rails: bool = False, dollar: bool = False, plot_flag: bool = False) -> None:
     """ Single line plot with rails: Average and +/- std dev"""
     plt.figure(figsize=(8, 6))
     ax = plt.gca()
@@ -216,8 +219,9 @@ def plot_with_rails(df: pd.DataFrame, title: str = None, plt_file: str = None, r
     plt.plot(x_tick, list(df.values), color="steelblue")
     if rails:  # Plot lines for mean & rails for stddev
         # Build array of containing the mean value for all entries - as a Reference
-        df_mean = float(df.mean())  # to ensure the result is not a Series
-        df_stddev = float(df.std())
+        values = df.to_numpy(dtype=float)  # single-column DF: mean/std over all its values (not a Series)
+        df_mean = float(values.mean())
+        df_stddev = float(values.std(ddof=1))  # sample std dev, as pandas DataFrame.std()
         # Create horizontal lines showing mean, +/- stddev
         ax.axhline(y=df_mean, color="red", ls="solid", alpha=0.5)
         ax.axhline(y=df_mean + df_stddev, color="red", ls="dashed", alpha=0.5)
@@ -231,7 +235,7 @@ def plot_with_rails(df: pd.DataFrame, title: str = None, plt_file: str = None, r
         ax.yaxis.set_major_formatter(FuncFormatter(tick_format))
     ax.set_facecolor("#E6E6E6")
     box = ax.get_position()
-    ax.set_position([box.x0 + 0.05, box.y0, box.width, box.height])
+    ax.set_position((box.x0 + 0.05, box.y0, box.width, box.height))
     plt.grid(
         axis="y", which="both", color="darkgreen", linestyle="-", linewidth=1, alpha=0.5
     )
