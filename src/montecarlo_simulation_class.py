@@ -172,7 +172,7 @@ class MontecarloSimulationDataLoader:
         summary_df['Market Value'] = self.initial_holdings_ser
         total_market_value = summary_df['Market Value'].sum()
         summary_df['Weight'] = summary_df['Market Value'].map(lambda x: x / total_market_value) 
-        assert summary_df['Weight'].sum() == 1.0, f"Weights do not sum to 1.0: {summary_df['Weight'].sum()}"  
+        assert abs(summary_df['Weight'].sum() - 1.0) < ROUNDING_ERROR, f"Weights do not sum to 1.0: {summary_df['Weight'].sum()}"  
         summary_df['Expected Return'] = self.stats_df['Expected Return']  # both DF have same index
         summary_df['Weighted Expected Return'] = self.stats_df['Expected Return'].mul(summary_df['Weight'], axis=0) 
         logger.info(f"summary_df after setting Market Value:\n{summary_df}")

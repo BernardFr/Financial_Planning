@@ -50,6 +50,12 @@ SUMMARY_COLUMNS = {'model': 'Model', 'nb_iter': 'Iterations', 'initial_confidenc
 max_iter_to_print_param = 1e4  # Save iteration results if nb_iter_param smaller than this
 pd.options.display.float_format = '{:,.2f}'.format  # Display 2 decimal places and commas for floats
 
+def print_elapsed_time(start_time: float) -> None:
+    elapsed_minutes, elapsed_seconds = divmod(round(time.perf_counter() - start_time), SECONDS_PER_MINUTE)
+    print(f"\nDone in {elapsed_minutes} minutes and {elapsed_seconds} seconds")
+    return None
+
+
 @dataclass
 class ModelResult:
     """Result of the simulation of one capital markets model - one row of the summary table"""
@@ -83,6 +89,7 @@ class RunMontecarloSimulation:
         self.worker_list: list[SimulationWorker] = []
         self.simul_run_cnt = int(round(self.run_cnt / self.nb_cpu, 0))  # number of simulations to run on each CPU
         self.run_cnt = self.simul_run_cnt * self.nb_cpu  # total number of simulations to run
+        logger.info(f"Run count: {self.run_cnt} - Number of CPUs: {self.nb_cpu} - Number of simulations to run on each CPU: {self.simul_run_cnt}")
         for cpu_idx in range(self.nb_cpu):
             mc_sim = MontecarloSimulation(self.config_manager, self.data_loader, cpu_idx)
             mc_sim.set_run_cnt(self.simul_run_cnt)
@@ -90,7 +97,6 @@ class RunMontecarloSimulation:
             # One long-lived process per CPU (also when nb_cpu == 1) - keeps its simulation (and RoR table) across
             # iterations, and starts every iteration from the same random-number state
             self.worker_list.append(SimulationWorker(mc_sim, self.config_manager.prog_name))
-        logger.info(f"Run count: {self.run_cnt} - Number of CPUs: {self.nb_cpu} - Number of simulations to run on each CPU: {self.simul_run_cnt}")
 
         return
 
@@ -128,21 +134,20 @@ class RunMontecarloSimulation:
 
     def analyze_results(self) -> tuple[bool,float, float]:
         """Analyze the results of the Montecarlo simulation and adjust the assets multiplier"""
+        self.confidence_level = 100.0 *  (self.run_cnt - self.busted_cnt) / self.run_cnt
+        self.busted_years_dict = dict(sorted(self.busted_years_dict.items(), key=lambda item: item[0]))
         self.display_results()
-        confidence_level = 100.0 *  (self.run_cnt - self.busted_cnt) / self.run_cnt
-        delta_confidence_level = confidence_level - self.target_confidence_level
-        # if self.busted_cnt > 0:
-        #     self.busted_years_dict = dict(sorted(self.busted_years_dict.items(), key=lambda item: item[0])) # Sort the dict by year
-        #     logger.info(f"Busted Years Dict:\n{self.busted_years_dict}")
+
+        delta_confidence_level = self.confidence_level - self.target_confidence_level
         if abs(delta_confidence_level) <= self.confidence_level_tolerance:
             keep_running = False
-        elif self.prev_confidence_level * confidence_level < 0: # Sign of confidence level has changed - and is not zero (first iteration)
+        elif self.prev_confidence_level * self.confidence_level < 0: # Sign of confidence level has changed - and is not zero (first iteration)
             keep_running = False
         else:
             keep_running = True
 
         if keep_running:
-            self.prev_confidence_level = confidence_level
+            self.prev_confidence_level = self.confidence_level
             # Delta positive -> reduce assets multiplier
             self.assets_multiplier = self.assets_multiplier - np.sign(delta_confidence_level) * self.delta_assets_multiplier
             if self.assets_multiplier < 0.0:
@@ -152,18 +157,11 @@ class RunMontecarloSimulation:
                 keep_running = True
             logger.info(f"Delta confidence level: {delta_confidence_level:.2f} - New Assets multiplier: {self.assets_multiplier:.3f}\n")
 
-        return keep_running, self.assets_multiplier, confidence_level
+        return keep_running, self.assets_multiplier, self.confidence_level
 
     def display_results(self) -> None:
         """Display the results of the Montecarlo simulation"""
-        confidence_level = 100.0 *  (self.run_cnt - self.busted_cnt) / self.run_cnt
-        # sort busted years dict by year
-        self.busted_years_dict = dict(sorted(self.busted_years_dict.items(), key=lambda item: item[0]))
-        logger.info(f"Assets multiplier: {self.assets_multiplier:.3f} -- " f"Adjusted starting portfolio value: ${self.initial_pfolio_value * self.assets_multiplier:,.0f} - Confidence Level: {confidence_level:.2f}%")
-
-        # if abs(confidence_level - self.target_confidence_level) <= self.confidence_level_tolerance:
-        #     logger.info(f" - Busted Count: {self.busted_cnt} - Busted Years Dict:\n{self.busted_years_dict}")
-        #     logger.info(f"Result stats:\n{self.final_result_series.describe()}")
+        logger.info(f"Assets multiplier: {self.assets_multiplier:.3f} -- " f"Adjusted starting portfolio value: ${self.initial_pfolio_value * self.assets_multiplier:,.0f} - Confidence Level: {self.confidence_level:.2f}%")
         return None
 
 def run_capital_model(config_manager: ConfigurationManager, capital_model: CapitalModel) -> ModelResult:
@@ -216,11 +214,12 @@ def main(cmd_line: list[str]) -> None:
     capital_model_loader = CapitalModelLoader(config_manager)
     capital_model_lst = capital_model_loader.select_models()
     capital_model_loader.check_inputs_current(capital_model_lst)  # stops before any simulation if an input is stale
+
+    # Run the Montecarlo simulation for each selected capital markets model
     model_result_lst = [run_capital_model(config_manager, capital_model) for capital_model in capital_model_lst]
     log_summary(model_result_lst)
 
 if __name__ == "__main__":
     start_time = time.perf_counter()
     main(sys.argv)
-    elapsed_minutes, elapsed_seconds = divmod(round(time.perf_counter() - start_time), SECONDS_PER_MINUTE)
-    print(f"\nDone in {elapsed_minutes} minutes and {elapsed_seconds} seconds")
+    print_elapsed_time(start_time)
