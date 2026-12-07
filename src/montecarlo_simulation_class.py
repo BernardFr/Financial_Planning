@@ -42,28 +42,54 @@ class AdjustmentMode(StrEnum):
     """What the multiplier of a simulation scales"""
     ASSETS = "assets"  # the starting portfolio value
     CASHFLOW = "cashflow"  # the withdrawals of the first cashflow_adjust_years years
+    LATE_CASHFLOW = "late_cashflow"  # the withdrawals after the first cashflow_adjust_years years
+
+
+CASHFLOW_MODES = (AdjustmentMode.CASHFLOW, AdjustmentMode.LATE_CASHFLOW)
 
 
 @dataclass(frozen=True)
 class Adjustment:
-    """What the multiplier scales: the starting portfolio, or the withdrawals of the first nb_years years"""
+    """
+    What the multiplier scales: the starting portfolio, the withdrawals of the first nb_years years (CASHFLOW),
+    or the withdrawals after the first nb_years years (LATE_CASHFLOW)
+    """
     mode: AdjustmentMode
-    nb_years: int = 0  # used by AdjustmentMode.CASHFLOW only
+    nb_years: int = 0  # used by CASHFLOW_MODES only
 
     def __str__(self) -> str:
-        if self.mode == AdjustmentMode.CASHFLOW:
-            return f"Cashflow {self.nb_years} yrs"
+        match self.mode:
+            case AdjustmentMode.CASHFLOW:
+                return f"Cashflow {self.nb_years} yrs"
+            case AdjustmentMode.LATE_CASHFLOW:
+                return f"Late cashflow after {self.nb_years} yrs"
         return "Assets"
 
+    def year_slice(self) -> slice:
+        """Positions of the cashflow years that the multiplier scales"""
+        if self.mode == AdjustmentMode.LATE_CASHFLOW:
+            return slice(self.nb_years, None)
+        return slice(0, self.nb_years)
 
-def adjust_withdrawals(cashflow_df: pd.DataFrame, multiplier: float, nb_years: int) -> pd.DataFrame:
+    def value_label(self) -> str:
+        """What adjusted_value measures"""
+        match self.mode:
+            case AdjustmentMode.CASHFLOW:
+                return f"Withdrawals of the first {self.nb_years} years"
+            case AdjustmentMode.LATE_CASHFLOW:
+                return f"Withdrawals after year {self.nb_years}"
+        return "Adjusted starting portfolio value"
+
+
+def adjust_withdrawals(cashflow_df: pd.DataFrame, multiplier: float, adjustment: Adjustment) -> pd.DataFrame:
     """
-    Return a copy of cashflow_df where the withdrawals of the first nb_years years are multiplied by multiplier
-    Withdrawals are positive values. Income (negative values) does not change.
+    Return a copy of cashflow_df where the withdrawals of the years of adjustment.year_slice() are multiplied by
+    multiplier. Withdrawals are positive values. Income (negative values) does not change.
     """
+    year_slice = adjustment.year_slice()
     adjusted_df = cashflow_df.astype(float)
-    first_years_ser = adjusted_df.iloc[:nb_years, 0]
-    adjusted_df.iloc[:nb_years, 0] = first_years_ser.where(first_years_ser <= 0.0, first_years_ser * multiplier)
+    adjusted_years_ser = adjusted_df.iloc[year_slice, 0]
+    adjusted_df.iloc[year_slice, 0] = adjusted_years_ser.where(adjusted_years_ser <= 0.0, adjusted_years_ser * multiplier)
     return adjusted_df
 
 
@@ -303,9 +329,9 @@ class MontecarloSimulation:
                 logger.debug(f"multiplier = {self.multiplier:.2f} - portfolio value after reinitialization: {self.holdings_ser.sum():,.0f}")
                 assert abs(self.holdings_ser.sum() - self.initial_pfolio_value * self.multiplier) < ROUNDING_ERROR, \
                     f"Holdings sum does not match initial portfolio value: {self.holdings_ser.sum():,.2f} != {self.initial_pfolio_value * self.multiplier:,.2f}"
-            case AdjustmentMode.CASHFLOW:
-                self.cashflow_df = adjust_withdrawals(self.initial_cashflow_df, self.multiplier, self.adjustment.nb_years)
-                logger.debug(f"multiplier = {self.multiplier:.2f} - withdrawals of the first {self.adjustment.nb_years} years adjusted")
+            case AdjustmentMode.CASHFLOW | AdjustmentMode.LATE_CASHFLOW:
+                self.cashflow_df = adjust_withdrawals(self.initial_cashflow_df, self.multiplier, self.adjustment)
+                logger.debug(f"multiplier = {self.multiplier:.2f} - {self.adjustment.value_label()} adjusted")
         self.final_result_df = pd.DataFrame(index=self.holdings_ser.index, columns=range(self.run_cnt))
 
         if self.cross_correlated_rvs_flag:

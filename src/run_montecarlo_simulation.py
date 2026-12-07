@@ -3,9 +3,10 @@
 """
 Runs Monte Carlo simulations to determine the likelihood that a given investment strategy will succeed, based on the
 projected lifetime cashflows.
-Iteratively adjusts either the starting funds, or the withdrawals of the first N years, in order to meet the target
-level of confidence. adjustment_modes and cashflow_adjust_years in [RunMontecarloSimulation] select the adjustments:
-'assets' runs once, 'cashflow' runs once for each N in cashflow_adjust_years - see CashflowAdjuster.
+Iteratively adjusts either the starting funds, the withdrawals of the first N years, or the withdrawals after the
+first N years, in order to meet the target level of confidence. adjustment_modes and cashflow_adjust_years in
+[RunMontecarloSimulation] select the adjustments: 'assets' runs once, 'cashflow' and 'late_cashflow' run once for each N
+in cashflow_adjust_years - see CashflowAdjuster.
 Classes:  Asset_Model, Cashflow and Monte_Carlo
 
 At the end, logs a summary table and a table of all simulation runs, and saves both to an Excel file in
@@ -41,9 +42,10 @@ import matplotlib.pyplot as plt
 from custom_logger import (LOG_FILE_TIMESTAMP_FORMAT, custom_logger as logger, log_blank_line, log_file_path,
                            session_log_path, setup_logger)
 from excel_utilities import format_worksheet
+from openpyxl.styles import PatternFill
 from configuration_manager_class import ConfigurationManager
 from capital_model_class import CapitalModel, CapitalModelLoader
-from montecarlo_simulation_class import (Adjustment, AdjustmentMode, MontecarloSimulation,
+from montecarlo_simulation_class import (CASHFLOW_MODES, Adjustment, AdjustmentMode, MontecarloSimulation,
                                           MontecarloSimulationDataLoader, adjust_withdrawals)
 from simulation_worker_class import SimulationWorker
 from utilities import error_exit, git_version
@@ -63,6 +65,8 @@ RUN_COLUMNS = {'model': 'Model', 'adjustment': 'Adjustment', 'iteration': 'Itera
 SUMMARY_SHEET = "Summary"
 RUNS_SHEET = "All Runs"
 DOLLAR_FORMATTER = '${:,.0f}'.format
+TARGET_REACHED_COLOR = "C6EFCE"  # light green - Excel "Good" style
+TARGET_REACHED_FILL = PatternFill(fill_type="solid", start_color=TARGET_REACHED_COLOR, end_color=TARGET_REACHED_COLOR)
 MULTIPLIER_FORMATTER = '{:.3f}'.format  # the multiplier steps are 0.025
 # Why the iterations of one adjustment stopped
 STATUS_TARGET_REACHED = "Target reached"
@@ -116,13 +120,18 @@ def make_adjustments(config: dict) -> list[Adjustment]:
         if mode == AdjustmentMode.ASSETS:
             adjustment_lst.append(Adjustment(mode))
             continue
-        if not config['cashflow_adjust_years']:
+        if not config['cashflow_adjust_years']:  # CASHFLOW_MODES
             error_exit("cashflow_adjust_years: the list is empty")
         for nb_years in config['cashflow_adjust_years']:
             if not isinstance(nb_years, int) or nb_years < 1:
                 error_exit(f"cashflow_adjust_years: {nb_years!r} is not a positive integer")
             adjustment_lst.append(Adjustment(mode, nb_years))
     return adjustment_lst
+
+
+def make_cashflow_years_lst(adjustment_lst: list[Adjustment]) -> list[int]:
+    """The values of N of the cashflow adjustments - cashflow_adjust_years, in order and without duplicates"""
+    return list(dict.fromkeys(adjustment.nb_years for adjustment in adjustment_lst if adjustment.mode in CASHFLOW_MODES))
 
 
 class RunMontecarloSimulation:
@@ -179,10 +188,10 @@ class RunMontecarloSimulation:
         return None
 
     def adjusted_value(self, multiplier: float) -> float:
-        """Starting portfolio value, or total withdrawals of the first N years, at this multiplier"""
-        if self.adjustment.mode == AdjustmentMode.CASHFLOW:
-            nb_years = self.adjustment.nb_years
-            withdrawals_ser = adjust_withdrawals(self.initial_cashflow_df, multiplier, nb_years).iloc[:nb_years, 0]
+        """Starting portfolio value, or total of the adjusted withdrawals, at this multiplier"""
+        if self.adjustment.mode in CASHFLOW_MODES:
+            adjusted_df = adjust_withdrawals(self.initial_cashflow_df, multiplier, self.adjustment)
+            withdrawals_ser = adjusted_df.iloc[self.adjustment.year_slice(), 0]
             return float(withdrawals_ser.clip(lower=0.0).sum())
         return self.initial_pfolio_value * multiplier
 
@@ -275,11 +284,7 @@ class RunMontecarloSimulation:
 
     def display_results(self) -> None:
         """Display the results of the Montecarlo simulation"""
-        if self.adjustment.mode == AdjustmentMode.CASHFLOW:
-            value_label = f"Withdrawals of the first {self.adjustment.nb_years} years"
-        else:
-            value_label = "Adjusted starting portfolio value"
-        logger.info(f"{self.adjustment} multiplier: {self.multiplier:.3f} -- {value_label}: ${self.adjusted_value(self.multiplier):,.0f} - Confidence Level: {self.confidence_level:.2f}%")
+        logger.info(f"{self.adjustment} multiplier: {self.multiplier:.3f} -- {self.adjustment.value_label()}: ${self.adjusted_value(self.multiplier):,.0f} - Confidence Level: {self.confidence_level:.2f}%")
         return None
 
 def run_assets_adjustment(simulation_runner: RunMontecarloSimulation) -> ModelResult:
@@ -319,7 +324,8 @@ def run_assets_adjustment(simulation_runner: RunMontecarloSimulation) -> ModelRe
 
 class CashflowAdjuster:
     """
-    Find, for each N, the highest multiplier of the withdrawals of the first N years that meets the target.
+    Find, for each N, the highest multiplier of the adjusted withdrawals that meets the target. The mode selects the
+    adjusted withdrawals: the first N years (CASHFLOW) or the years after the first N years (LATE_CASHFLOW).
     A multiplier meets the target when its confidence level is at least target_confidence_level - confidence_level_tolerance.
     The multiplier cannot be less than 1 - max_cashflow_adjustment (the floor).
 
@@ -327,11 +333,15 @@ class CashflowAdjuster:
     1. Run at 100%. If it meets the target, increase the multiplier step by step while it meets the target.
     2. If not, run at the floor. If the floor fails, the target is unreachable for this N.
     3. If the floor meets the target, increase the multiplier step by step - below 100% - while it meets the target.
-    When no N of cashflow_adjust_years meets the target, try max(N) + 1, max(N) + 2, ... until one N meets it.
+    When no N of cashflow_adjust_years meets the target, try values of N that adjust more years until one N meets it:
+    CASHFLOW: max(N) + 1, max(N) + 2, ... up to the length of the plan. LATE_CASHFLOW: min(N) - 1, min(N) - 2, ... down to 1.
+    LATE_CASHFLOW only: when max(N) meets the target, try max(N) + 1, max(N) + 2, ... - fewer adjusted years - to find
+    the largest N that meets the target.
     """
-    def __init__(self, runner: RunMontecarloSimulation) -> None:
-        """runner: the simulation of one capital markets model - every N runs on it"""
+    def __init__(self, runner: RunMontecarloSimulation, mode: AdjustmentMode) -> None:
+        """runner: the simulation of one capital markets model - every N runs on it. mode: one of CASHFLOW_MODES"""
         self.runner = runner
+        self.mode = mode
         self.capital_model = runner.capital_model
         self.nb_plan_years = runner.nb_plan_years
         config = runner.config
@@ -348,35 +358,69 @@ class CashflowAdjuster:
 
     def run(self, nb_years_lst: list[int]) -> list[ModelResult]:
         """
-        Search each N of nb_years_lst. If none meets the target, add the first larger N that meets it - or, if no
-        larger N meets it, the last N tried.
+        Search each N of nb_years_lst. If none meets the target, add the first N - that adjusts more years - that
+        meets it, or, if none meets it, the last N tried.
+        LATE_CASHFLOW: if max(N) meets the target, add the largest N above it that meets the target.
         """
-        result_lst = [self.search(nb_years) for nb_years in nb_years_lst]
+        result_dict = {nb_years: result for nb_years in nb_years_lst if (result := self.search(nb_years)) is not None}
+        result_lst = list(result_dict.values())
         if any(result.status != STATUS_UNREACHABLE for result in result_lst):
+            max_years_result = result_dict.get(max(nb_years_lst))
+            if self.mode == AdjustmentMode.LATE_CASHFLOW and max_years_result is not None \
+                    and max_years_result.status != STATUS_UNREACHABLE:
+                largest_result = self._find_largest_late_years(max(nb_years_lst))
+                if largest_result is not None:
+                    result_lst.append(largest_result)
             return result_lst
 
-        nb_years = max(nb_years_lst) + 1
-        logger.info(f"{self.capital_model.name}: no value of cashflow_adjust_years meets the target - "
-                    f"increase the number of years from {nb_years}")
+        logger.info(f"{self.capital_model.name} - {self.mode}: no value of cashflow_adjust_years meets the target - "
+                    f"adjust more years")
         last_result: ModelResult | None = None
-        while nb_years <= self.nb_plan_years:
+        for nb_years in self._more_years_range(nb_years_lst):
             last_result = self.search(nb_years)
-            if last_result.status != STATUS_UNREACHABLE:
+            if last_result is not None and last_result.status != STATUS_UNREACHABLE:
                 result_lst.append(last_result)
                 return result_lst
-            nb_years += 1
-        logger.warning(f"{self.capital_model.name}: the target is unreachable even when the withdrawals of all "
-                       f"{self.nb_plan_years} years are adjusted")
+        logger.warning(f"{self.capital_model.name} - {self.mode}: the target is unreachable for every number of years")
         if last_result is not None:
             result_lst.append(last_result)
         return result_lst
 
-    def search(self, nb_years: int) -> ModelResult:
-        """Find the highest multiplier of the withdrawals of the first nb_years years that meets the target"""
-        adjustment = Adjustment(AdjustmentMode.CASHFLOW, nb_years)
+    def _find_largest_late_years(self, nb_years: int) -> ModelResult | None:
+        """
+        Try N = nb_years + 1, nb_years + 2, ... - fewer adjusted years - while N meets the target
+        Return the result of the largest N that meets the target - None if nb_years + 1 does not meet it
+        """
+        logger.info(f"{self.capital_model.name} - {self.mode}: {nb_years} years meets the target - "
+                    f"find the largest number of years that meets it")
+        largest_nb_years = nb_years
+        largest_result: ModelResult | None = None
+        for next_nb_years in range(nb_years + 1, self.nb_plan_years + 1):
+            result = self.search(next_nb_years)
+            if result is None or result.status == STATUS_UNREACHABLE:
+                break
+            largest_nb_years, largest_result = next_nb_years, result
+        logger.info(f"{self.capital_model.name} - {self.mode}: largest number of years that meets the target: {largest_nb_years}")
+        return largest_result
+
+    def _more_years_range(self, nb_years_lst: list[int]) -> range:
+        """Values of N that adjust more years than every N of nb_years_lst - the closest first"""
+        if self.mode == AdjustmentMode.LATE_CASHFLOW:
+            return range(min(nb_years_lst) - 1, 0, -1)
+        return range(max(nb_years_lst) + 1, self.nb_plan_years + 1)
+
+    def search(self, nb_years: int) -> ModelResult | None:
+        """
+        Find the highest multiplier of the adjusted withdrawals that meets the target
+        Return None when the adjusted years have no withdrawals - nothing to adjust
+        """
+        adjustment = Adjustment(self.mode, nb_years)
         logger.info(f"==== Capital model: {self.capital_model.name} - Adjustment: {adjustment} ====")
         runner = self.runner
         runner.start_adjustment(adjustment)
+        if runner.adjusted_value(1.0) <= 0.0:
+            logger.warning(f"{self.capital_model.name} - {adjustment}: no withdrawals to adjust - skipped")
+            return None
         initial_confidence_level = runner.evaluate(1.0)
         if self.meets_target(initial_confidence_level):
             multiplier, confidence_level, status = self._search_upward(runner, 1.0, initial_confidence_level, None)
@@ -390,7 +434,7 @@ class CashflowAdjuster:
 
         adjusted_value = runner.adjusted_value(multiplier)
         logger.info(f"{self.capital_model.name} - {adjustment}: {status} - multiplier: {multiplier:.3f} - "
-                    f"withdrawals of the first {nb_years} years: ${adjusted_value:,.0f} - "
+                    f"{adjustment.value_label().lower()}: ${adjusted_value:,.0f} - "
                     f"confidence level: {confidence_level:.2f}%\n")
         return ModelResult(model=self.capital_model.name, adjustment=str(adjustment), nb_iter=runner.nb_iter,
                            initial_confidence_level=initial_confidence_level, multiplier=multiplier,
@@ -439,7 +483,18 @@ def save_results_to_excel(summary_df: pd.DataFrame, run_df: pd.DataFrame, excel_
         for sheet_name, result_df in ((SUMMARY_SHEET, summary_df), (RUNS_SHEET, run_df)):
             result_df.to_excel(writer, sheet_name=sheet_name, index=False)
             format_worksheet(writer.sheets[sheet_name])
+        shade_reached_multipliers(writer.sheets[SUMMARY_SHEET], summary_df)
     logger.info(f"Results saved: {excel_path}")
+
+
+def shade_reached_multipliers(worksheet, summary_df: pd.DataFrame) -> None:
+    """Shade in green the Multiplier cell of each row whose status is STATUS_TARGET_REACHED"""
+    multiplier_col = summary_df.columns.get_loc(SUMMARY_COLUMNS['multiplier']) + 1  # openpyxl columns start at 1
+    reached_flag_lst = list(summary_df[SUMMARY_COLUMNS['status']] == STATUS_TARGET_REACHED)
+    for row_idx, reached_flag in enumerate(reached_flag_lst, start=2):  # row 1 is the header
+        if reached_flag:
+            worksheet.cell(row=row_idx, column=multiplier_col).fill = TARGET_REACHED_FILL
+    return None
 
 
 def main(cmd_line: list[str]) -> None:
@@ -453,7 +508,8 @@ def main(cmd_line: list[str]) -> None:
     capital_model_lst = capital_model_loader.select_models()
     capital_model_loader.check_inputs_current(capital_model_lst)  # stops before any simulation if an input is stale
     adjustment_lst = make_adjustments(config_manager.get_class_config(RunMontecarloSimulation.__name__))
-    cashflow_years_lst = [adjustment.nb_years for adjustment in adjustment_lst if adjustment.mode == AdjustmentMode.CASHFLOW]
+    cashflow_years_lst = make_cashflow_years_lst(adjustment_lst)
+    cashflow_mode_lst = [mode for mode in CASHFLOW_MODES if any(adjustment.mode == mode for adjustment in adjustment_lst)]
 
     # Run the Montecarlo simulation for each selected capital markets model and each adjustment
     # One runner per model: the data is loaded and the worker processes start once for all its adjustments
@@ -465,8 +521,8 @@ def main(cmd_line: list[str]) -> None:
         try:
             if Adjustment(AdjustmentMode.ASSETS) in adjustment_lst:
                 model_result_lst.append(run_assets_adjustment(simulation_runner))
-            if cashflow_years_lst:
-                model_result_lst.extend(CashflowAdjuster(simulation_runner).run(cashflow_years_lst))
+            for mode in cashflow_mode_lst:
+                model_result_lst.extend(CashflowAdjuster(simulation_runner, mode).run(cashflow_years_lst))
         finally:
             simulation_runner.close()
         simulation_run_lst.extend(simulation_runner.simulation_run_lst)

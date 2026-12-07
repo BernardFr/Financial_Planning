@@ -1,6 +1,7 @@
 #!/usr/local/bin/python3
 """
-Tests for CashflowAdjuster: the search of the highest multiplier of the withdrawals of the first N years that meets
+Tests for CashflowAdjuster: the search of the highest multiplier of the adjusted withdrawals (first N years, or after
+the first N years) that meets
 the target, the floor set by max_cashflow_adjustment, and the increase of N when no value of the list meets the target
 Uses a fake runner - its confidence level depends only on N and on the multiplier
 """
@@ -14,6 +15,7 @@ import pytest
 SRC_DIR = Path(__file__).resolve().parent.parent / "src"
 sys.path.insert(0, str(SRC_DIR))  # import the modules of src/
 
+from montecarlo_simulation_class import AdjustmentMode  # noqa: E402
 from run_montecarlo_simulation import (STATUS_MAX_ITER, STATUS_TARGET_REACHED,  # noqa: E402
                                        STATUS_UNREACHABLE, CashflowAdjuster)
 
@@ -39,6 +41,7 @@ class FakeRunner:
         self.nb_years = 0
         self.nb_iter = 0
         self.run_lst: list[tuple[int, float]] = []
+        self.no_withdrawal_years_set: frozenset[int] = frozenset()
 
     def start_adjustment(self, adjustment: Any) -> None:
         self.nb_years = adjustment.nb_years
@@ -53,14 +56,21 @@ class FakeRunner:
         return FAIL_CONFIDENCE_LEVEL
 
     def adjusted_value(self, multiplier: float) -> float:
+        if self.nb_years in self.no_withdrawal_years_set:
+            return 0.0
         return multiplier
 
 
 def make_adjuster(max_passing_multiplier_dict: dict[int, float], plan_nb_years: int = PLAN_NB_YEARS,
+                  mode: AdjustmentMode = AdjustmentMode.CASHFLOW, no_withdrawal_years_set: frozenset[int] = frozenset(),
                   **config_overrides: Any) -> tuple[CashflowAdjuster, list]:
-    """CashflowAdjuster on a fake runner - also returns the list of (N, multiplier) of every run"""
+    """
+    CashflowAdjuster on a fake runner - also returns the list of (N, multiplier) of every run
+    no_withdrawal_years_set: values of N whose adjusted years have no withdrawals
+    """
     runner = FakeRunner(max_passing_multiplier_dict, plan_nb_years, {**RUNNER_CONFIG, **config_overrides})
-    return CashflowAdjuster(runner), runner.run_lst  # type: ignore[arg-type]
+    runner.no_withdrawal_years_set = no_withdrawal_years_set
+    return CashflowAdjuster(runner, mode), runner.run_lst  # type: ignore[arg-type]
 
 
 def test_target_met_at_100_percent_searches_above() -> None:
@@ -133,6 +143,67 @@ def test_list_reaching_plan_length_adds_no_row() -> None:
     result_lst = adjuster.run([5, 10])
     assert [result.adjustment for result in result_lst] == ["Cashflow 5 yrs", "Cashflow 10 yrs"]
     assert {nb_years for nb_years, _ in run_lst} == {5, 10}
+
+
+def test_late_cashflow_tries_smaller_values_of_years() -> None:
+    adjuster, run_lst = make_adjuster({2: 0.9}, mode=AdjustmentMode.LATE_CASHFLOW)
+    result_lst = adjuster.run([5, 10])
+    assert [result.adjustment for result in result_lst] == ["Late cashflow after 5 yrs", "Late cashflow after 10 yrs",
+                                                            "Late cashflow after 2 yrs"]
+    assert result_lst[-1].status == STATUS_TARGET_REACHED
+    assert sorted({nb_years for nb_years, _ in run_lst}) == [2, 3, 4, 5, 10]
+
+
+def test_late_cashflow_stops_after_one_year_and_adds_last_attempt() -> None:
+    adjuster, run_lst = make_adjuster({}, mode=AdjustmentMode.LATE_CASHFLOW)
+    result_lst = adjuster.run([3])
+    assert [result.adjustment for result in result_lst] == ["Late cashflow after 3 yrs", "Late cashflow after 1 yrs"]
+    assert sorted({nb_years for nb_years, _ in run_lst}) == [1, 2, 3]
+
+
+def test_late_cashflow_finds_largest_years_above_the_list() -> None:
+    adjuster, run_lst = make_adjuster({5: 0.9, 10: 0.9, 11: 0.85, 12: 0.8}, mode=AdjustmentMode.LATE_CASHFLOW)
+    result_lst = adjuster.run([5, 10])
+    assert [result.adjustment for result in result_lst] == ["Late cashflow after 5 yrs", "Late cashflow after 10 yrs",
+                                                            "Late cashflow after 12 yrs"]
+    assert result_lst[-1].status == STATUS_TARGET_REACHED
+    assert sorted({nb_years for nb_years, _ in run_lst}) == [5, 10, 11, 12, 13]  # 13 is the first that fails
+
+
+def test_late_cashflow_adds_no_row_when_next_year_fails() -> None:
+    adjuster, run_lst = make_adjuster({5: 0.9, 10: 0.9}, mode=AdjustmentMode.LATE_CASHFLOW)
+    result_lst = adjuster.run([5, 10])
+    assert [result.adjustment for result in result_lst] == ["Late cashflow after 5 yrs", "Late cashflow after 10 yrs"]
+    assert sorted({nb_years for nb_years, _ in run_lst}) == [5, 10, 11]
+
+
+def test_late_cashflow_does_not_search_above_when_largest_of_list_fails() -> None:
+    adjuster, run_lst = make_adjuster({5: 0.9}, mode=AdjustmentMode.LATE_CASHFLOW)
+    result_lst = adjuster.run([5, 10])
+    assert len(result_lst) == 2
+    assert {nb_years for nb_years, _ in run_lst} == {5, 10}
+
+
+def test_late_cashflow_search_above_stops_at_plan_length() -> None:
+    adjuster, run_lst = make_adjuster({nb_years: 0.9 for nb_years in range(1, 13)}, plan_nb_years=12,
+                                      mode=AdjustmentMode.LATE_CASHFLOW)
+    result_lst = adjuster.run([5, 10])
+    assert result_lst[-1].adjustment == "Late cashflow after 12 yrs"
+    assert max(nb_years for nb_years, _ in run_lst) == 12
+
+
+def test_cashflow_does_not_search_above_list() -> None:
+    adjuster, run_lst = make_adjuster({5: 0.9, 10: 0.9, 11: 0.9})
+    result_lst = adjuster.run([5, 10])
+    assert len(result_lst) == 2
+    assert {nb_years for nb_years, _ in run_lst} == {5, 10}
+
+
+def test_no_withdrawals_to_adjust_is_skipped() -> None:
+    adjuster, run_lst = make_adjuster({5: 0.9}, mode=AdjustmentMode.LATE_CASHFLOW, no_withdrawal_years_set=frozenset({40}))
+    result_lst = adjuster.run([5, 40])
+    assert [result.adjustment for result in result_lst] == ["Late cashflow after 5 yrs"]
+    assert {nb_years for nb_years, _ in run_lst} == {5}
 
 
 @pytest.mark.parametrize("max_cashflow_adjustment", [-0.1, 1.0])

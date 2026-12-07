@@ -17,8 +17,11 @@ sys.path.insert(0, str(SRC_DIR))  # import the modules of src/
 sys.path.insert(0, str(TESTS_DIR))
 
 from montecarlo_simulation_class import Adjustment, AdjustmentMode  # noqa: E402
-from run_montecarlo_simulation import (RUN_COLUMNS, RUNS_SHEET, STATUS_UNREACHABLE, SUMMARY_SHEET,  # noqa: E402
-                                       ModelResult, RunMontecarloSimulation, make_adjustments, make_run_df,
+from openpyxl import load_workbook  # noqa: E402
+from run_montecarlo_simulation import (RUN_COLUMNS, RUNS_SHEET, STATUS_TARGET_REACHED, STATUS_UNREACHABLE,  # noqa: E402
+                                       SUMMARY_COLUMNS, SUMMARY_SHEET, TARGET_REACHED_COLOR,
+                                       ModelResult, RunMontecarloSimulation, make_adjustments,
+                                       make_cashflow_years_lst, make_run_df,
                                        make_summary_df, save_results_to_excel)
 from test_montecarlo_data_loader import DEFAULT_MODEL, FileConfigManager, capital_model  # noqa: E402
 
@@ -131,6 +134,26 @@ def test_results_are_saved_to_two_excel_sheets() -> None:
     assert list(sheet_dict[SUMMARY_SHEET].columns) == list(summary_df.columns)
 
 
+def test_summary_shades_multiplier_of_reached_targets_only() -> None:
+    status_lst = [STATUS_TARGET_REACHED, STATUS_UNREACHABLE, STATUS_TARGET_REACHED]
+    summary_df = make_summary_df([ModelResult(model=DEFAULT_MODEL, adjustment=f"Adjustment {i}", nb_iter=1,
+                                              initial_confidence_level=50.0, multiplier=1.0, adjusted_value=1.0,
+                                              final_confidence_level=80.0, status=status)
+                                  for i, status in enumerate(status_lst)])
+    run_df = make_run_df([])
+
+    save_results_to_excel(summary_df, run_df, RESULTS_FILE)
+
+    worksheet = load_workbook(RESULTS_FILE)[SUMMARY_SHEET]
+    multiplier_col = list(summary_df.columns).index(SUMMARY_COLUMNS["multiplier"]) + 1
+    fill_color_lst = [worksheet.cell(row=row_idx, column=multiplier_col).fill.fgColor.rgb
+                      for row_idx in range(2, len(status_lst) + 2)]
+    shaded_flag_lst = [str(color).endswith(TARGET_REACHED_COLOR) for color in fill_color_lst]
+    assert shaded_flag_lst == [True, False, True]
+    status_col = list(summary_df.columns).index(SUMMARY_COLUMNS["status"]) + 1
+    assert not str(worksheet.cell(row=2, column=status_col).fill.fgColor.rgb).endswith(TARGET_REACHED_COLOR)
+
+
 def test_confidence_above_target_lowers_assets() -> None:
     runner = make_runner(1, False)
     try:
@@ -185,6 +208,13 @@ def test_make_adjustments_runs_cashflow_once_per_number_of_years() -> None:
     assert make_adjustments(config) == [Adjustment(AdjustmentMode.ASSETS),
                                         Adjustment(AdjustmentMode.CASHFLOW, 5),
                                         Adjustment(AdjustmentMode.CASHFLOW, 10)]
+
+
+def test_make_adjustments_runs_late_cashflow_once_per_number_of_years() -> None:
+    config = {"adjustment_modes": ["cashflow", "late_cashflow"], "cashflow_adjust_years": [5, 10]}
+    adjustment_lst = make_adjustments(config)
+    assert adjustment_lst[2:] == [Adjustment(AdjustmentMode.LATE_CASHFLOW, 5), Adjustment(AdjustmentMode.LATE_CASHFLOW, 10)]
+    assert make_cashflow_years_lst(adjustment_lst) == [5, 10]
 
 
 @pytest.mark.parametrize("config", [{"adjustment_modes": ["spending"], "cashflow_adjust_years": [5]},
