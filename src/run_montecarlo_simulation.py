@@ -483,17 +483,17 @@ def save_results_to_excel(summary_df: pd.DataFrame, run_df: pd.DataFrame, excel_
         for sheet_name, result_df in ((SUMMARY_SHEET, summary_df), (RUNS_SHEET, run_df)):
             result_df.to_excel(writer, sheet_name=sheet_name, index=False)
             format_worksheet(writer.sheets[sheet_name])
-        shade_reached_multipliers(writer.sheets[SUMMARY_SHEET], summary_df)
+        shade_reached_rows(writer.sheets[SUMMARY_SHEET], summary_df)
     logger.info(f"Results saved: {excel_path}")
 
 
-def shade_reached_multipliers(worksheet, summary_df: pd.DataFrame) -> None:
-    """Shade in green the Multiplier cell of each row whose status is STATUS_TARGET_REACHED"""
-    multiplier_col = summary_df.columns.get_loc(SUMMARY_COLUMNS['multiplier']) + 1  # openpyxl columns start at 1
+def shade_reached_rows(worksheet, summary_df: pd.DataFrame) -> None:
+    """Shade in green every cell of each row whose status is STATUS_TARGET_REACHED"""
     reached_flag_lst = list(summary_df[SUMMARY_COLUMNS['status']] == STATUS_TARGET_REACHED)
     for row_idx, reached_flag in enumerate(reached_flag_lst, start=2):  # row 1 is the header
         if reached_flag:
-            worksheet.cell(row=row_idx, column=multiplier_col).fill = TARGET_REACHED_FILL
+            for cell in worksheet[row_idx]:
+                cell.fill = TARGET_REACHED_FILL
     return None
 
 

@@ -230,11 +230,11 @@ class MontecarloSimulationDataLoader:
         summary_df['Market Value'] = self.initial_holdings_ser
         total_market_value = summary_df['Market Value'].sum()
         summary_df['Weight'] = summary_df['Market Value'].map(lambda x: x / total_market_value) 
-        assert abs(summary_df['Weight'].sum() - 1.0) < ROUNDING_ERROR, f"Weights do not sum to 1.0: {summary_df['Weight'].sum()}"  
+        assert abs(float(cast(pd.Series, summary_df['Weight']).sum()) - 1.0) < ROUNDING_ERROR, f"Weights do not sum to 1.0: {summary_df['Weight'].sum()}"  
         summary_df['Expected Return'] = self.stats_df['Expected Return']  # both DF have same index
         summary_df['Weighted Expected Return'] = self.stats_df['Expected Return'].mul(summary_df['Weight'], axis=0) 
         logger.info(f"summary_df after setting Market Value:\n{summary_df}")
-        self.overall_weighted_expected_return = summary_df['Weighted Expected Return'].sum()
+        self.overall_weighted_expected_return = float(cast(pd.Series, summary_df['Weighted Expected Return']).sum())
         logger.info(f"Initial Total Market Value: ${total_market_value:,.0f} - Weighted Expected Return: {self.overall_weighted_expected_return:,.2f}%")
         logger.info(f"---- Done loading Initial Data for Montecarlo Simulation ----\n")
         return None

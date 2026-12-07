@@ -104,10 +104,10 @@ def mv_last_n_to_front(lst, n):
     return lst[len(lst)-n:]+lst[:-n]
 
 
-def mv_last_n_col_to_front(df, n):
+def mv_last_n_col_to_front(df: pd.DataFrame, n: int) -> pd.DataFrame:
     """ Moves the last n columns of a DF to first positions (in the same order """
     col = list(df.columns)
-    return df[mv_last_n_to_front(col, n)]
+    return cast(pd.DataFrame, df[mv_last_n_to_front(col, n)])
 
 
 def linear_transform_on_matrix(col, v, w):

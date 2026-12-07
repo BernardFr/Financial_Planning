@@ -28,8 +28,8 @@ Financial Plan
    2. Check the inputs. The program logs an error and stops before any simulation if a model's mapped file is missing or older than the newest `Positions_YYYY_mm_dd.xlsx`. The error names the program to run.
    3. For each model, in order (Morningstar, JPM, Cross_Corr):
       1. Generate sequences of RoR - Use `cross_correlated_rvs_flag`
-      2. Run the simulation with N = `nb_cpu` worker processes, and adjust the assets multiplier until the confidence level reaches the target
-   4. Show a summary table: one row per model
+      2. Run the simulation with N = `nb_cpu` worker processes. For each adjustment mode in `adjustment_modes` (`assets`, `cashflow`, `late_cashflow`), adjust the multiplier until the confidence level reaches the target
+   4. Show the table of all simulation runs and a summary table: one row per model and adjustment. Save both to `Results/run_montecarlo_simulation_<timestamp>.xlsx`
 
 
 ### Options / Flags
@@ -44,6 +44,7 @@ Financial Plan
 * `src/`: the current code. All `.toml` paths are relative to `src/`, so you can run the programs from any folder.
 * `src_2026_12_03/`: archive of `src/` before the merge of the `Using_Cross_Corr` version (12/03/2026).
 * `tests/`: the test suite. Run `pytest tests`.
+* `docs/Architecture.md`: the architecture of the project - data pipeline, simulation classes, worker processes, cashflow search, data entities and configuration, with diagrams.
 
 ## Cross_Corr Model (was `Using_Cross_Corr`)
 

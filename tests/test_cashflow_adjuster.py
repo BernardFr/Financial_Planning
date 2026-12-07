@@ -17,7 +17,7 @@ sys.path.insert(0, str(SRC_DIR))  # import the modules of src/
 
 from montecarlo_simulation_class import AdjustmentMode  # noqa: E402
 from run_montecarlo_simulation import (STATUS_MAX_ITER, STATUS_TARGET_REACHED,  # noqa: E402
-                                       STATUS_UNREACHABLE, CashflowAdjuster)
+                                       STATUS_UNREACHABLE, CashflowAdjuster, ModelResult)
 
 PASS_CONFIDENCE_LEVEL = 85.0  # meets the target: 80 - 2
 FAIL_CONFIDENCE_LEVEL = 60.0
@@ -61,6 +61,13 @@ class FakeRunner:
         return multiplier
 
 
+def search_result(adjuster: CashflowAdjuster, nb_years: int) -> ModelResult:
+    """Result of adjuster.search() - fails the test when N has no withdrawals to adjust (None)"""
+    result = adjuster.search(nb_years)
+    assert result is not None
+    return result
+
+
 def make_adjuster(max_passing_multiplier_dict: dict[int, float], plan_nb_years: int = PLAN_NB_YEARS,
                   mode: AdjustmentMode = AdjustmentMode.CASHFLOW, no_withdrawal_years_set: frozenset[int] = frozenset(),
                   **config_overrides: Any) -> tuple[CashflowAdjuster, list]:
@@ -75,7 +82,7 @@ def make_adjuster(max_passing_multiplier_dict: dict[int, float], plan_nb_years: 
 
 def test_target_met_at_100_percent_searches_above() -> None:
     adjuster, run_lst = make_adjuster({5: 1.3})
-    result = adjuster.search(5)
+    result = search_result(adjuster, 5)
     assert result.status == STATUS_TARGET_REACHED
     assert result.multiplier == pytest.approx(1.3)
     assert result.final_confidence_level == PASS_CONFIDENCE_LEVEL
@@ -84,7 +91,7 @@ def test_target_met_at_100_percent_searches_above() -> None:
 
 def test_target_failed_at_floor_is_unreachable() -> None:
     adjuster, run_lst = make_adjuster({})
-    result = adjuster.search(5)
+    result = search_result(adjuster, 5)
     assert result.status == STATUS_UNREACHABLE
     assert result.multiplier == pytest.approx(0.8)
     assert [multiplier for _, multiplier in run_lst] == pytest.approx([1.0, 0.8])
@@ -92,7 +99,7 @@ def test_target_failed_at_floor_is_unreachable() -> None:
 
 def test_target_met_at_floor_searches_up_from_floor() -> None:
     adjuster, run_lst = make_adjuster({5: 0.9})
-    result = adjuster.search(5)
+    result = search_result(adjuster, 5)
     assert result.status == STATUS_TARGET_REACHED
     assert result.multiplier == pytest.approx(0.9)
     assert result.initial_confidence_level == FAIL_CONFIDENCE_LEVEL
@@ -101,14 +108,14 @@ def test_target_met_at_floor_searches_up_from_floor() -> None:
 
 def test_search_up_from_floor_does_not_run_100_percent_again() -> None:
     adjuster, run_lst = make_adjuster({5: 0.99})
-    result = adjuster.search(5)
+    result = search_result(adjuster, 5)
     assert result.multiplier == pytest.approx(0.975)
     assert [multiplier for _, multiplier in run_lst].count(1.0) == 1
 
 
 def test_search_stops_at_max_iter() -> None:
     adjuster, run_lst = make_adjuster({5: 10.0}, max_iter=3)
-    result = adjuster.search(5)
+    result = search_result(adjuster, 5)
     assert result.status == STATUS_MAX_ITER
     assert len(run_lst) == 3
     assert result.multiplier == pytest.approx(1.05)
