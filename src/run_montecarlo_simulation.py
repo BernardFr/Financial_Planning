@@ -9,7 +9,8 @@ level of confidence. adjustment_modes and cashflow_adjust_years in [RunMontecarl
 Classes:  Asset_Model, Cashflow and Monte_Carlo
 
 By default, runs each capital markets model in [CapitalModelLoader.models] (Morningstar, JPM, Cross_Corr), one after
-the other, with each adjustment, and logs a summary table. --capm <model> runs one model only.
+the other, with each adjustment, and logs a summary table. Each model loads its data and starts its worker processes
+once: all its adjustments use them. --capm <model> runs one model only.
 Before any simulation starts, the program stops if a model's mapped input is older than the newest Positions file.
 
 Inputs - in ../Data: use find_most_recent helper function to find the most recent file
@@ -37,8 +38,8 @@ import matplotlib.pyplot as plt
 from custom_logger import custom_logger as logger, log_blank_line, log_file_path, session_log_path, setup_logger
 from configuration_manager_class import ConfigurationManager
 from capital_model_class import CapitalModel, CapitalModelLoader
-from montecarlo_simulation_class import (AdjustmentMode, MontecarloSimulation, MontecarloSimulationDataLoader,
-                                          adjust_withdrawals)
+from montecarlo_simulation_class import (Adjustment, AdjustmentMode, MontecarloSimulation,
+                                          MontecarloSimulationDataLoader, adjust_withdrawals)
 from simulation_worker_class import SimulationWorker
 from utilities import error_exit, git_version
 from collections import Counter
@@ -64,18 +65,6 @@ def print_elapsed_time(start_time: float) -> None:
     elapsed_minutes, elapsed_seconds = divmod(round(time.perf_counter() - start_time), SECONDS_PER_MINUTE)
     print(f"\nDone in {elapsed_minutes} minutes and {elapsed_seconds} seconds")
     return None
-
-
-@dataclass(frozen=True)
-class Adjustment:
-    """What the multiplier scales: the starting portfolio, or the withdrawals of the first nb_years years"""
-    mode: AdjustmentMode
-    nb_years: int = 0  # used by AdjustmentMode.CASHFLOW only
-
-    def __str__(self) -> str:
-        if self.mode == AdjustmentMode.CASHFLOW:
-            return f"Cashflow {self.nb_years} yrs"
-        return "Assets"
 
 
 @dataclass
@@ -112,11 +101,14 @@ def make_adjustments(config: dict) -> list[Adjustment]:
 
 
 class RunMontecarloSimulation:
-    """Run the Montecarlo simulation of one capital markets model with one adjustment"""
-    def __init__(self, config_manager: ConfigurationManager, capital_model: CapitalModel, adjustment: Adjustment) -> None:
+    """
+    Run the Montecarlo simulation of one capital markets model
+    Loads the data and starts the worker processes once - start_adjustment() selects the adjustment to run
+    """
+    def __init__(self, config_manager: ConfigurationManager, capital_model: CapitalModel) -> None:
         self.goals_df = pd.DataFrame()
         self.capital_model = capital_model
-        self.adjustment = adjustment
+        self.adjustment = Adjustment(AdjustmentMode.ASSETS)
         self.data_loader = MontecarloSimulationDataLoader(config_manager, capital_model)
         self.config_manager = config_manager
         self.config = self.config_manager.get_class_config(self.__class__.__name__)
@@ -138,7 +130,7 @@ class RunMontecarloSimulation:
         self.run_cnt = self.simul_run_cnt * self.nb_cpu  # total number of simulations to run
         logger.info(f"Run count: {self.run_cnt} - Number of CPUs: {self.nb_cpu} - Number of simulations to run on each CPU: {self.simul_run_cnt}")
         for cpu_idx in range(self.nb_cpu):
-            mc_sim = MontecarloSimulation(self.config_manager, self.data_loader, cpu_idx, adjustment.mode, adjustment.nb_years)
+            mc_sim = MontecarloSimulation(self.config_manager, self.data_loader, cpu_idx)
             mc_sim.set_run_cnt(self.simul_run_cnt)
             self.initial_pfolio_value = mc_sim.initial_pfolio_value
             # One long-lived process per CPU (also when nb_cpu == 1) - keeps its simulation (and RoR table) across
@@ -148,6 +140,15 @@ class RunMontecarloSimulation:
         self.nb_plan_years = self.data_loader.nb_years
 
         return
+
+    def start_adjustment(self, adjustment: Adjustment) -> None:
+        """Select the adjustment of the next runs and reset the iteration state - multiplier 1.0"""
+        self.adjustment = adjustment
+        self.multiplier = 1.0
+        self.prev_confidence_level = 0.0
+        self.status = STATUS_MAX_ITER
+        self.nb_iter = 0
+        return None
 
     def adjusted_value(self, multiplier: float) -> float:
         """Starting portfolio value, or total withdrawals of the first N years, at this multiplier"""
@@ -179,7 +180,7 @@ class RunMontecarloSimulation:
 
         # Start all workers first so they run in parallel, then collect their results
         for worker in self.worker_list:
-            worker.submit(self.multiplier)
+            worker.submit(self.adjustment, self.multiplier)
         result_list: list[tuple[pd.Series, dict, int]] = [worker.result() for worker in self.worker_list]
         # Each simulation run produces (1) a [m, N] DF of resulting assets DF and (2) a [N,] series of final ages
         final_result_series_list = [x[0] for x in result_list]
@@ -248,32 +249,29 @@ class RunMontecarloSimulation:
         logger.info(f"{self.adjustment} multiplier: {self.multiplier:.3f} -- {value_label}: ${self.adjusted_value(self.multiplier):,.0f} - Confidence Level: {self.confidence_level:.2f}%")
         return None
 
-def run_assets_adjustment(config_manager: ConfigurationManager, capital_model: CapitalModel) -> ModelResult:
+def run_assets_adjustment(simulation_runner: RunMontecarloSimulation) -> ModelResult:
     """Adjust the starting portfolio of one capital markets model until it reaches the target confidence level"""
     adjustment = Adjustment(AdjustmentMode.ASSETS)
+    capital_model = simulation_runner.capital_model
     logger.info(f"==== Capital model: {capital_model.name} - Adjustment: {adjustment} ====")
-    simulation_runner = RunMontecarloSimulation(config_manager, capital_model, adjustment)
-    logger.info(f"Initialization done: Initial portfolio value: ${simulation_runner.initial_pfolio_value:,.0f}")
+    simulation_runner.start_adjustment(adjustment)
 
     nb_iter = 0
     keep_running = True
     initial_confidence_level = 0.0 # Confidence level for portfolio 'as is' - multiplier is 1.0
     confidence_level = 0.0
     run_multiplier = simulation_runner.multiplier  # multiplier of the last run
-    try:
-        while keep_running:
-            logger.info(f"Starting iteration {nb_iter + 1}")
-            run_multiplier = simulation_runner.multiplier
-            simulation_runner.run()
-            keep_running, multiplier, confidence_level = simulation_runner.analyze_results()
-            if nb_iter == 0:
-                initial_confidence_level = confidence_level
-            nb_iter += 1
-            if nb_iter >= config_manager.config['max_iter']:
-                keep_running = False
-            simulation_runner.reinitialize_data(multiplier)
-    finally:
-        simulation_runner.close()
+    while keep_running:
+        logger.info(f"Starting iteration {nb_iter + 1}")
+        run_multiplier = simulation_runner.multiplier
+        simulation_runner.run()
+        keep_running, multiplier, confidence_level = simulation_runner.analyze_results()
+        if nb_iter == 0:
+            initial_confidence_level = confidence_level
+        nb_iter += 1
+        if nb_iter >= simulation_runner.config['max_iter']:
+            keep_running = False
+        simulation_runner.reinitialize_data(multiplier)
 
     print("") # Print a blank line for readability before logging final results
     logger.info(f"{capital_model.name} - {adjustment}: done after {nb_iter} iterations")
@@ -298,12 +296,12 @@ class CashflowAdjuster:
     3. If the floor meets the target, increase the multiplier step by step - below 100% - while it meets the target.
     When no N of cashflow_adjust_years meets the target, try max(N) + 1, max(N) + 2, ... until one N meets it.
     """
-    runner_class = RunMontecarloSimulation  # tests replace it with a fake runner
-
-    def __init__(self, config_manager: ConfigurationManager, capital_model: CapitalModel) -> None:
-        self.config_manager = config_manager
-        self.capital_model = capital_model
-        config = config_manager.get_class_config(RunMontecarloSimulation.__name__)
+    def __init__(self, runner: RunMontecarloSimulation) -> None:
+        """runner: the simulation of one capital markets model - every N runs on it"""
+        self.runner = runner
+        self.capital_model = runner.capital_model
+        self.nb_plan_years = runner.nb_plan_years
+        config = runner.config
         max_cashflow_adjustment = config['max_cashflow_adjustment']
         if not 0.0 <= max_cashflow_adjustment < 1.0:
             error_exit(f"max_cashflow_adjustment: {max_cashflow_adjustment!r} must be at least 0 and less than 1")
@@ -311,7 +309,6 @@ class CashflowAdjuster:
         self.delta_multiplier = config['delta_multiplier']
         self.min_confidence_level = config['target_confidence_level'] - config['confidence_level_tolerance']
         self.max_iter = config['max_iter']
-        self.nb_plan_years = 0  # set by search() from the cashflow of the life plan
 
     def meets_target(self, confidence_level: float) -> bool:
         return confidence_level >= self.min_confidence_level
@@ -345,21 +342,18 @@ class CashflowAdjuster:
         """Find the highest multiplier of the withdrawals of the first nb_years years that meets the target"""
         adjustment = Adjustment(AdjustmentMode.CASHFLOW, nb_years)
         logger.info(f"==== Capital model: {self.capital_model.name} - Adjustment: {adjustment} ====")
-        runner = self.runner_class(self.config_manager, self.capital_model, adjustment)
-        self.nb_plan_years = runner.nb_plan_years
-        try:
-            initial_confidence_level = runner.evaluate(1.0)
-            if self.meets_target(initial_confidence_level):
-                multiplier, confidence_level, status = self._search_upward(runner, 1.0, initial_confidence_level, None)
+        runner = self.runner
+        runner.start_adjustment(adjustment)
+        initial_confidence_level = runner.evaluate(1.0)
+        if self.meets_target(initial_confidence_level):
+            multiplier, confidence_level, status = self._search_upward(runner, 1.0, initial_confidence_level, None)
+        else:
+            floor_confidence_level = runner.evaluate(self.min_multiplier)
+            if self.meets_target(floor_confidence_level):
+                multiplier, confidence_level, status = self._search_upward(
+                    runner, self.min_multiplier, floor_confidence_level, 1.0)
             else:
-                floor_confidence_level = runner.evaluate(self.min_multiplier)
-                if self.meets_target(floor_confidence_level):
-                    multiplier, confidence_level, status = self._search_upward(
-                        runner, self.min_multiplier, floor_confidence_level, 1.0)
-                else:
-                    multiplier, confidence_level, status = self.min_multiplier, floor_confidence_level, STATUS_UNREACHABLE
-        finally:
-            runner.close()
+                multiplier, confidence_level, status = self.min_multiplier, floor_confidence_level, STATUS_UNREACHABLE
 
         adjusted_value = runner.adjusted_value(multiplier)
         logger.info(f"{self.capital_model.name} - {adjustment}: {status} - multiplier: {multiplier:.3f} - "
@@ -407,12 +401,18 @@ def main(cmd_line: list[str]) -> None:
     cashflow_years_lst = [adjustment.nb_years for adjustment in adjustment_lst if adjustment.mode == AdjustmentMode.CASHFLOW]
 
     # Run the Montecarlo simulation for each selected capital markets model and each adjustment
+    # One runner per model: the data is loaded and the worker processes start once for all its adjustments
     model_result_lst: list[ModelResult] = []
     for capital_model in capital_model_lst:
-        if Adjustment(AdjustmentMode.ASSETS) in adjustment_lst:
-            model_result_lst.append(run_assets_adjustment(config_manager, capital_model))
-        if cashflow_years_lst:
-            model_result_lst.extend(CashflowAdjuster(config_manager, capital_model).run(cashflow_years_lst))
+        simulation_runner = RunMontecarloSimulation(config_manager, capital_model)
+        logger.info(f"{capital_model.name}: initialization done - initial portfolio value: ${simulation_runner.initial_pfolio_value:,.0f}")
+        try:
+            if Adjustment(AdjustmentMode.ASSETS) in adjustment_lst:
+                model_result_lst.append(run_assets_adjustment(simulation_runner))
+            if cashflow_years_lst:
+                model_result_lst.extend(CashflowAdjuster(simulation_runner).run(cashflow_years_lst))
+        finally:
+            simulation_runner.close()
     log_summary(model_result_lst)
 
 if __name__ == "__main__":

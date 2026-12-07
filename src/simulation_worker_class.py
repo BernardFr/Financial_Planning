@@ -5,9 +5,9 @@ SimulationWorker: runs one MontecarloSimulation in a dedicated, long-lived proce
 The process keeps the simulation alive across iterations, so expensive per-CPU setup - generating the
 cross-correlated RoR table - happens once, inside the worker. Each iteration runs on a fresh copy of the
 prepared simulation, so every iteration starts from the same random-number state (common random numbers):
-changing the multiplier is the only difference between iterations.
+the adjustment and its multiplier are the only difference between iterations - also between adjustments.
 
-Protocol over the pipe: parent sends a multiplier (float) to run one iteration, or None to stop.
+Protocol over the pipe: parent sends (adjustment, multiplier) to run one iteration, or None to stop.
 Worker replies with the result of MontecarloSimulation.run() - or the exception it raised.
 """
 
@@ -27,10 +27,11 @@ def _worker_loop(simulation: Any, conn: Connection, prog_name: str, log_path: Pa
     setup_logger(prog_name, log_path)  # a spawned process starts with an unconfigured logger
     if simulation.cross_correlated_rvs_flag and simulation.correlated_ror is None:
         simulation.generate_correlated_ror()  # once per worker
-    while (multiplier := conn.recv()) is not STOP_COMMAND:
+    while (request := conn.recv()) is not STOP_COMMAND:
         try:
+            adjustment, multiplier = request
             iteration_simulation = copy.deepcopy(simulation)
-            iteration_simulation.multiplier = multiplier
+            iteration_simulation.set_adjustment(adjustment, multiplier)
             iteration_simulation.initialize_data()
             conn.send(iteration_simulation.run())
         except Exception as exc:  # report to the parent instead of leaving it blocked on recv()
@@ -48,9 +49,9 @@ class SimulationWorker:
         self.process.start()
         child_conn.close()  # the child owns its end
 
-    def submit(self, multiplier: float) -> None:
-        """Start one iteration - returns immediately so all workers run in parallel"""
-        self.conn.send(multiplier)
+    def submit(self, adjustment: Any, multiplier: float) -> None:
+        """Start one iteration with this adjustment and multiplier - returns immediately so all workers run in parallel"""
+        self.conn.send((adjustment, multiplier))
 
     def result(self) -> Any:
         """Wait for the iteration started by submit() and return its result"""

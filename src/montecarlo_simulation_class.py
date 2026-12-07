@@ -11,6 +11,7 @@ The capital markets model (capital_model_class.py) sets the portfolio file and t
 
 """
 
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import cast
 import numpy as np
@@ -41,6 +42,18 @@ class AdjustmentMode(StrEnum):
     """What the multiplier of a simulation scales"""
     ASSETS = "assets"  # the starting portfolio value
     CASHFLOW = "cashflow"  # the withdrawals of the first cashflow_adjust_years years
+
+
+@dataclass(frozen=True)
+class Adjustment:
+    """What the multiplier scales: the starting portfolio, or the withdrawals of the first nb_years years"""
+    mode: AdjustmentMode
+    nb_years: int = 0  # used by AdjustmentMode.CASHFLOW only
+
+    def __str__(self) -> str:
+        if self.mode == AdjustmentMode.CASHFLOW:
+            return f"Cashflow {self.nb_years} yrs"
+        return "Assets"
 
 
 def adjust_withdrawals(cashflow_df: pd.DataFrame, multiplier: float, nb_years: int) -> pd.DataFrame:
@@ -215,11 +228,10 @@ class MontecarloSimulation:
     """
 
 
-    def __init__(self, config_manager: ConfigurationManager, mc_data_loader: MontecarloSimulationDataLoader, cpu_idx: int,
-                 adjustment_mode: AdjustmentMode = AdjustmentMode.ASSETS, cashflow_adjust_years: int = 0) -> None:
+    def __init__(self, config_manager: ConfigurationManager, mc_data_loader: MontecarloSimulationDataLoader, cpu_idx: int) -> None:
         """
-        adjustment_mode selects what the multiplier scales: the starting portfolio or the withdrawals of the first
-        cashflow_adjust_years years
+        set_adjustment() selects what the multiplier scales: the starting portfolio (default) or the withdrawals of
+        the first N years
         Loads initial holdings - from which we compute the target asset allocation and the starting funds
         Loads the yearly cashflows by age
         Loads a DF of rates of return for each asset class for each year
@@ -236,8 +248,7 @@ class MontecarloSimulation:
         self.mgt_fee = self.config['mgt_fee']
         self.rebalance_flag = self.config['rebalance_flag']
         self.cpu_idx = cpu_idx
-        self.adjustment_mode = adjustment_mode
-        self.cashflow_adjust_years = cashflow_adjust_years
+        self.adjustment = Adjustment(AdjustmentMode.ASSETS)
 
         
         # Load the data from the data loader
@@ -272,6 +283,12 @@ class MontecarloSimulation:
         self.initialize_data()
         return None
 
+    def set_adjustment(self, adjustment: Adjustment, multiplier: float) -> None:
+        """Select what the multiplier scales and its value - initialize_data() applies them"""
+        self.adjustment = adjustment
+        self.multiplier = multiplier
+        return None
+
     def initialize_data(self) -> None:
         """Reinitialize the data for a new simulation run
         """
@@ -280,15 +297,15 @@ class MontecarloSimulation:
         self.busted_cnt = 0
         self.holdings_ser = self.initial_holdings_ser.copy(deep=True)
         self.cashflow_df = self.initial_cashflow_df
-        match self.adjustment_mode:
+        match self.adjustment.mode:
             case AdjustmentMode.ASSETS:
                 self.holdings_ser = self.holdings_ser.mul(self.multiplier, axis=0)
                 logger.debug(f"multiplier = {self.multiplier:.2f} - portfolio value after reinitialization: {self.holdings_ser.sum():,.0f}")
                 assert abs(self.holdings_ser.sum() - self.initial_pfolio_value * self.multiplier) < ROUNDING_ERROR, \
                     f"Holdings sum does not match initial portfolio value: {self.holdings_ser.sum():,.2f} != {self.initial_pfolio_value * self.multiplier:,.2f}"
             case AdjustmentMode.CASHFLOW:
-                self.cashflow_df = adjust_withdrawals(self.initial_cashflow_df, self.multiplier, self.cashflow_adjust_years)
-                logger.debug(f"multiplier = {self.multiplier:.2f} - withdrawals of the first {self.cashflow_adjust_years} years adjusted")
+                self.cashflow_df = adjust_withdrawals(self.initial_cashflow_df, self.multiplier, self.adjustment.nb_years)
+                logger.debug(f"multiplier = {self.multiplier:.2f} - withdrawals of the first {self.adjustment.nb_years} years adjusted")
         self.final_result_df = pd.DataFrame(index=self.holdings_ser.index, columns=range(self.run_cnt))
 
         if self.cross_correlated_rvs_flag:

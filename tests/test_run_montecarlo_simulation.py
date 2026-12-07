@@ -16,9 +16,8 @@ TESTS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SRC_DIR))  # import the modules of src/
 sys.path.insert(0, str(TESTS_DIR))
 
-from montecarlo_simulation_class import AdjustmentMode  # noqa: E402
-from run_montecarlo_simulation import (STATUS_UNREACHABLE, Adjustment,  # noqa: E402
-                                       RunMontecarloSimulation, make_adjustments)
+from montecarlo_simulation_class import Adjustment, AdjustmentMode  # noqa: E402
+from run_montecarlo_simulation import STATUS_UNREACHABLE, RunMontecarloSimulation, make_adjustments  # noqa: E402
 from test_montecarlo_data_loader import DEFAULT_MODEL, FileConfigManager, capital_model  # noqa: E402
 
 RUN_CNT = 30
@@ -34,7 +33,9 @@ def make_runner(nb_cpu: int, cross_correlated_rvs_flag: bool,
     config_manager = FileConfigManager(cross_correlated_rvs_flag)
     config_manager.full_config["default"].update({"nb_cpu": nb_cpu, "run_cnt": RUN_CNT})
     config_manager.config = config_manager.get_class_config("ConfigurationManager")  # type: ignore[attr-defined]
-    return RunMontecarloSimulation(config_manager, capital_model(config_manager, DEFAULT_MODEL), adjustment)  # type: ignore[arg-type]
+    runner = RunMontecarloSimulation(config_manager, capital_model(config_manager, DEFAULT_MODEL))  # type: ignore[arg-type]
+    runner.start_adjustment(adjustment)
+    return runner
 
 
 def run_once(runner: RunMontecarloSimulation) -> tuple[pd.Series, int]:
@@ -57,6 +58,36 @@ def test_repeated_iteration_gives_identical_results(nb_cpu: int, cross_correlate
 
     assert first_busted_cnt == second_busted_cnt
     pd.testing.assert_series_equal(first_series, second_series)
+
+
+@pytest.mark.parametrize("cross_correlated_rvs_flag", [False, True])
+def test_one_runner_switches_adjustments_without_side_effects(cross_correlated_rvs_flag: bool) -> None:
+    runner = make_runner(2, cross_correlated_rvs_flag)
+    try:
+        first_series, first_busted_cnt = run_once(runner)
+        runner.start_adjustment(CASHFLOW_ADJUSTMENT)
+        cashflow_series, _ = run_once(runner)
+        runner.start_adjustment(ASSETS_ADJUSTMENT)
+        second_series, second_busted_cnt = run_once(runner)
+    finally:
+        runner.close()
+
+    assert first_busted_cnt == second_busted_cnt
+    pd.testing.assert_series_equal(first_series, second_series)
+    assert not cashflow_series.equals(first_series)  # the workers applied the cashflow adjustment
+
+
+def test_start_adjustment_resets_iteration_state() -> None:
+    runner = make_runner(1, False)
+    try:
+        runner.evaluate(MULTIPLIER)
+        runner.status = STATUS_UNREACHABLE
+        runner.start_adjustment(CASHFLOW_ADJUSTMENT)
+    finally:
+        runner.close()
+
+    assert (runner.adjustment, runner.multiplier, runner.nb_iter) == (CASHFLOW_ADJUSTMENT, 1.0, 0)
+    assert runner.status != STATUS_UNREACHABLE
 
 
 def test_confidence_above_target_lowers_assets() -> None:

@@ -15,7 +15,7 @@ TESTS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SRC_DIR))  # import the modules of src/
 sys.path.insert(0, str(TESTS_DIR))
 
-from montecarlo_simulation_class import (AdjustmentMode, MontecarloSimulation,  # noqa: E402
+from montecarlo_simulation_class import (Adjustment, AdjustmentMode, MontecarloSimulation,  # noqa: E402
                                           MontecarloSimulationDataLoader, adjust_withdrawals)
 from test_montecarlo_data_loader import DEFAULT_MODEL, FileConfigManager, capital_model  # noqa: E402
 
@@ -43,8 +43,8 @@ def test_more_years_than_cashflow_adjusts_all_withdrawals() -> None:
 def make_simulation(adjustment_mode: AdjustmentMode) -> MontecarloSimulation:
     config_manager = FileConfigManager(cross_correlated_rvs_flag=False)
     data_loader = MontecarloSimulationDataLoader(config_manager, capital_model(config_manager, DEFAULT_MODEL))  # type: ignore[arg-type]
-    simulation = MontecarloSimulation(config_manager, data_loader, 0, adjustment_mode, NB_YEARS)  # type: ignore[arg-type]
-    simulation.multiplier = MULTIPLIER
+    simulation = MontecarloSimulation(config_manager, data_loader, 0)  # type: ignore[arg-type]
+    simulation.set_adjustment(Adjustment(adjustment_mode, NB_YEARS), MULTIPLIER)
     simulation.initialize_data()
     return simulation
 
