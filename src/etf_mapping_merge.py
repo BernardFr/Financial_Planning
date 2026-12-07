@@ -11,6 +11,7 @@ A mapping table is a DataFrame with (at least) the columns 'Ticker' and 'Asset_c
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 import pandas as pd
 
@@ -28,7 +29,7 @@ KeepNewMapping = Callable[[str, str, str, str], bool]
 
 
 def _has_asset_class(value: object) -> bool:
-    return pd.notna(value) and str(value).strip() != ""
+    return bool(pd.notna(value)) and str(value).strip() != ""
 
 
 def _ask(prompt: str, first_answers: tuple[str, ...], second_answers: tuple[str, ...], retry_message: str) -> bool:
@@ -82,7 +83,7 @@ def merge_mappings(previous_df: pd.DataFrame, new_df: pd.DataFrame, keep_new: Ke
     replaced_tickers: set[str] = set()
     accepted_rows = []
     for _, row in new_df.iterrows():
-        ticker, new_class = row["Ticker"], row["Asset_class"]
+        ticker, new_class = cast(str, row["Ticker"]), cast(str, row["Asset_class"])
         old_class = previous_classes.get(ticker)
         if not _has_asset_class(new_class):
             if old_class is None:
@@ -91,7 +92,7 @@ def merge_mappings(previous_df: pd.DataFrame, new_df: pd.DataFrame, keep_new: Ke
         if old_class is None or old_class == new_class or keep_new(ticker, old_class, new_class, str(row.get("reasoning", ""))):
             accepted_rows.append(row)
             replaced_tickers.add(ticker)
-    kept_previous_df = previous_df[~previous_df["Ticker"].isin(replaced_tickers)]
+    kept_previous_df = cast(pd.DataFrame, previous_df[~previous_df["Ticker"].isin(list(replaced_tickers))])
     accepted_df = pd.DataFrame(accepted_rows, columns=new_df.columns)
     return pd.concat([kept_previous_df, accepted_df], ignore_index=True)
 
@@ -106,5 +107,5 @@ def apply_fixed_mappings(mapping_df: pd.DataFrame, fixed_mappings: dict[str, str
     for column, value in {"confidence": "high", "reasoning": FIXED_REASONING, "match_step": FIXED_MATCH_STEP}.items():
         if column in fixed_df.columns:
             fixed_df[column] = value
-    kept_df = mapping_df[~mapping_df["Ticker"].isin(fixed_mappings)]
+    kept_df = cast(pd.DataFrame, mapping_df[~mapping_df["Ticker"].isin(fixed_mappings)])
     return pd.concat([kept_df, fixed_df], ignore_index=True)
