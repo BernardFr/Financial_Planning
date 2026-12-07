@@ -17,7 +17,9 @@ sys.path.insert(0, str(SRC_DIR))  # import the modules of src/
 sys.path.insert(0, str(TESTS_DIR))
 
 from montecarlo_simulation_class import Adjustment, AdjustmentMode  # noqa: E402
-from run_montecarlo_simulation import STATUS_UNREACHABLE, RunMontecarloSimulation, make_adjustments  # noqa: E402
+from run_montecarlo_simulation import (RUN_COLUMNS, RUNS_SHEET, STATUS_UNREACHABLE, SUMMARY_SHEET,  # noqa: E402
+                                       ModelResult, RunMontecarloSimulation, make_adjustments, make_run_df,
+                                       make_summary_df, save_results_to_excel)
 from test_montecarlo_data_loader import DEFAULT_MODEL, FileConfigManager, capital_model  # noqa: E402
 
 RUN_CNT = 30
@@ -26,6 +28,7 @@ CASHFLOW_ADJUST_YEARS = 5
 ASSETS_ADJUSTMENT = Adjustment(AdjustmentMode.ASSETS)
 CASHFLOW_ADJUSTMENT = Adjustment(AdjustmentMode.CASHFLOW, CASHFLOW_ADJUST_YEARS)
 CONFIDENCE_ABOVE_TARGET_BUSTED_CNT = 0  # 100% confidence level - above the target
+RESULTS_FILE = TESTS_DIR / "test_simulation_results.xlsx"
 
 
 def make_runner(nb_cpu: int, cross_correlated_rvs_flag: bool,
@@ -88,6 +91,44 @@ def test_start_adjustment_resets_iteration_state() -> None:
 
     assert (runner.adjustment, runner.multiplier, runner.nb_iter) == (CASHFLOW_ADJUSTMENT, 1.0, 0)
     assert runner.status != STATUS_UNREACHABLE
+
+
+def test_every_run_is_recorded_across_adjustments() -> None:
+    runner = make_runner(1, False)
+    try:
+        runner.evaluate(1.0)
+        runner.evaluate(MULTIPLIER)
+        runner.start_adjustment(CASHFLOW_ADJUSTMENT)
+        runner.evaluate(MULTIPLIER)
+    finally:
+        runner.close()
+
+    run_df = make_run_df(runner.simulation_run_lst)
+    assert list(run_df.columns) == list(RUN_COLUMNS.values())
+    assert list(run_df[RUN_COLUMNS["adjustment"]]) == [str(ASSETS_ADJUSTMENT)] * 2 + [str(CASHFLOW_ADJUSTMENT)]
+    assert list(run_df[RUN_COLUMNS["iteration"]]) == [1, 2, 1]
+    assert list(run_df[RUN_COLUMNS["multiplier"]]) == [1.0, MULTIPLIER, MULTIPLIER]
+    assert run_df[RUN_COLUMNS["confidence_level"]].iloc[-1] == runner.confidence_level
+
+
+def test_results_are_saved_to_two_excel_sheets() -> None:
+    runner = make_runner(1, False)
+    try:
+        runner.evaluate(1.0)
+    finally:
+        runner.close()
+    run_df = make_run_df(runner.simulation_run_lst)
+    summary_df = make_summary_df([ModelResult(model=DEFAULT_MODEL, adjustment=str(ASSETS_ADJUSTMENT), nb_iter=1,
+                                              initial_confidence_level=runner.confidence_level, multiplier=1.0,
+                                              adjusted_value=runner.adjusted_value(1.0),
+                                              final_confidence_level=runner.confidence_level, status=STATUS_UNREACHABLE)])
+
+    save_results_to_excel(summary_df, run_df, RESULTS_FILE)
+
+    sheet_dict = pd.read_excel(RESULTS_FILE, sheet_name=None)
+    assert list(sheet_dict) == [SUMMARY_SHEET, RUNS_SHEET]
+    pd.testing.assert_frame_equal(sheet_dict[RUNS_SHEET], run_df, check_dtype=False)
+    assert list(sheet_dict[SUMMARY_SHEET].columns) == list(summary_df.columns)
 
 
 def test_confidence_above_target_lowers_assets() -> None:

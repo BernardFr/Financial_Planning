@@ -17,6 +17,8 @@ cashflow_adjust_years = [5, 10]
 max_cashflow_adjustment = 0.2  # 20%: the withdrawals are at least 80% of their original value
 target_confidence_level = 80  # 80%
 confidence_level_tolerance = 2.0  # +/- 2%
+# Excel file of the summary and of all simulation runs: <results_directory>/run_montecarlo_simulation_<timestamp>.xlsx
+results_directory = '../Results'
 
 
 [ConfigurationManager]

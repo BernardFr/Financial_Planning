@@ -8,6 +8,9 @@ level of confidence. adjustment_modes and cashflow_adjust_years in [RunMontecarl
 'assets' runs once, 'cashflow' runs once for each N in cashflow_adjust_years - see CashflowAdjuster.
 Classes:  Asset_Model, Cashflow and Monte_Carlo
 
+At the end, logs a summary table and a table of all simulation runs, and saves both to an Excel file in
+results_directory - with the same timestamp as the log file.
+
 By default, runs each capital markets model in [CapitalModelLoader.models] (Morningstar, JPM, Cross_Corr), one after
 the other, with each adjustment, and logs a summary table. Each model loads its data and starts its worker processes
 once: all its adjustments use them. --capm <model> runs one model only.
@@ -35,7 +38,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
-from custom_logger import custom_logger as logger, log_blank_line, log_file_path, session_log_path, setup_logger
+from custom_logger import (LOG_FILE_TIMESTAMP_FORMAT, custom_logger as logger, log_blank_line, log_file_path,
+                           session_log_path, setup_logger)
+from excel_utilities import format_worksheet
 from configuration_manager_class import ConfigurationManager
 from capital_model_class import CapitalModel, CapitalModelLoader
 from montecarlo_simulation_class import (Adjustment, AdjustmentMode, MontecarloSimulation,
@@ -52,6 +57,13 @@ SUMMARY_COLUMNS = {'model': 'Model', 'adjustment': 'Adjustment', 'nb_iter': 'Ite
                    'initial_confidence_level': 'Initial Confidence %', 'multiplier': 'Multiplier',
                    'adjusted_value': 'Adjusted Value', 'final_confidence_level': 'Final Confidence %',
                    'status': 'Status'}
+RUN_COLUMNS = {'model': 'Model', 'adjustment': 'Adjustment', 'iteration': 'Iteration', 'multiplier': 'Multiplier',
+               'adjusted_value': 'Adjusted Value', 'confidence_level': 'Confidence %', 'busted_cnt': 'Busted',
+               'run_cnt': 'Runs'}
+SUMMARY_SHEET = "Summary"
+RUNS_SHEET = "All Runs"
+DOLLAR_FORMATTER = '${:,.0f}'.format
+MULTIPLIER_FORMATTER = '{:.3f}'.format  # the multiplier steps are 0.025
 # Why the iterations of one adjustment stopped
 STATUS_TARGET_REACHED = "Target reached"
 # Assets: the multiplier must go below zero. Cashflow: the target fails at the largest reduction of the withdrawals.
@@ -78,6 +90,19 @@ class ModelResult:
     adjusted_value: float  # starting portfolio value, or total withdrawals of the first N years, at that multiplier
     final_confidence_level: float  # confidence level of the last run
     status: str  # STATUS_TARGET_REACHED, STATUS_UNREACHABLE or STATUS_MAX_ITER
+
+
+@dataclass
+class SimulationRun:
+    """One simulation run - one row of the table of all runs"""
+    model: str
+    adjustment: str
+    iteration: int  # number of the run in its adjustment - starts at 1
+    multiplier: float
+    adjusted_value: float  # starting portfolio value, or total withdrawals of the first N years, at that multiplier
+    confidence_level: float
+    busted_cnt: int
+    run_cnt: int
 
 
 def make_adjustments(config: dict) -> list[Adjustment]:
@@ -125,6 +150,8 @@ class RunMontecarloSimulation:
         self.prev_confidence_level = 0.0
         self.status = STATUS_MAX_ITER  # analyze_results() changes it when the iterations stop before max_iter
         self.nb_iter = 0  # number of runs - incremented by evaluate()
+        self.iteration = 0  # number of runs of the current adjustment - all modes
+        self.simulation_run_lst: list[SimulationRun] = []  # every run of every adjustment
         self.worker_list: list[SimulationWorker] = []
         self.simul_run_cnt = int(round(self.run_cnt / self.nb_cpu, 0))  # number of simulations to run on each CPU
         self.run_cnt = self.simul_run_cnt * self.nb_cpu  # total number of simulations to run
@@ -148,6 +175,7 @@ class RunMontecarloSimulation:
         self.prev_confidence_level = 0.0
         self.status = STATUS_MAX_ITER
         self.nb_iter = 0
+        self.iteration = 0
         return None
 
     def adjusted_value(self, multiplier: float) -> float:
@@ -195,9 +223,14 @@ class RunMontecarloSimulation:
         return None
 
     def _update_confidence_level(self) -> None:
-        """Compute the confidence level of the last run"""
+        """Compute the confidence level of the last run and record the run"""
         self.confidence_level = 100.0 *  (self.run_cnt - self.busted_cnt) / self.run_cnt
         self.busted_years_dict = dict(sorted(self.busted_years_dict.items(), key=lambda item: item[0]))
+        self.iteration += 1
+        self.simulation_run_lst.append(SimulationRun(
+            model=self.capital_model.name, adjustment=str(self.adjustment), iteration=self.iteration,
+            multiplier=self.multiplier, adjusted_value=self.adjusted_value(self.multiplier),
+            confidence_level=self.confidence_level, busted_cnt=self.busted_cnt, run_cnt=self.run_cnt))
         return None
 
     def evaluate(self, multiplier: float) -> float:
@@ -380,11 +413,33 @@ class CashflowAdjuster:
         return multiplier, confidence_level, STATUS_MAX_ITER
 
 
-def log_summary(model_result_lst: list[ModelResult]) -> None:
-    """Log one row per capital markets model and adjustment"""
-    summary_df = pd.DataFrame([asdict(model_result) for model_result in model_result_lst]).rename(columns=SUMMARY_COLUMNS)
-    summary_df = summary_df.set_index([SUMMARY_COLUMNS['model'], SUMMARY_COLUMNS['adjustment']])
-    logger.info(f"Summary:\n{summary_df.to_string(formatters={SUMMARY_COLUMNS['adjusted_value']: '${:,.0f}'.format})}")
+def make_summary_df(model_result_lst: list[ModelResult]) -> pd.DataFrame:
+    """One row per capital markets model and adjustment"""
+    return pd.DataFrame([asdict(model_result) for model_result in model_result_lst]).rename(columns=SUMMARY_COLUMNS)
+
+
+def make_run_df(simulation_run_lst: list[SimulationRun]) -> pd.DataFrame:
+    """One row per simulation run - all models and all adjustments"""
+    return pd.DataFrame([asdict(simulation_run) for simulation_run in simulation_run_lst]).rename(columns=RUN_COLUMNS)
+
+
+def log_results(summary_df: pd.DataFrame, run_df: pd.DataFrame) -> None:
+    """Log the table of all simulation runs, then the summary"""
+    with pd.option_context('display.max_rows', None):
+        logger.info(f"All simulation runs:\n"
+                    f"{run_df.to_string(index=False, formatters={RUN_COLUMNS['adjusted_value']: DOLLAR_FORMATTER, RUN_COLUMNS['multiplier']: MULTIPLIER_FORMATTER})}")
+    summary_index_df = summary_df.set_index([SUMMARY_COLUMNS['model'], SUMMARY_COLUMNS['adjustment']])
+    logger.info(f"Summary:\n{summary_index_df.to_string(formatters={SUMMARY_COLUMNS['adjusted_value']: DOLLAR_FORMATTER, SUMMARY_COLUMNS['multiplier']: MULTIPLIER_FORMATTER})}")
+
+
+def save_results_to_excel(summary_df: pd.DataFrame, run_df: pd.DataFrame, excel_path: Path) -> None:
+    """Write the summary and all simulation runs to two formatted worksheets"""
+    excel_path.parent.mkdir(parents=True, exist_ok=True)
+    with pd.ExcelWriter(excel_path, engine="openpyxl") as writer:
+        for sheet_name, result_df in ((SUMMARY_SHEET, summary_df), (RUNS_SHEET, run_df)):
+            result_df.to_excel(writer, sheet_name=sheet_name, index=False)
+            format_worksheet(writer.sheets[sheet_name])
+    logger.info(f"Results saved: {excel_path}")
 
 
 def main(cmd_line: list[str]) -> None:
@@ -403,6 +458,7 @@ def main(cmd_line: list[str]) -> None:
     # Run the Montecarlo simulation for each selected capital markets model and each adjustment
     # One runner per model: the data is loaded and the worker processes start once for all its adjustments
     model_result_lst: list[ModelResult] = []
+    simulation_run_lst: list[SimulationRun] = []
     for capital_model in capital_model_lst:
         simulation_runner = RunMontecarloSimulation(config_manager, capital_model)
         logger.info(f"{capital_model.name}: initialization done - initial portfolio value: ${simulation_runner.initial_pfolio_value:,.0f}")
@@ -413,7 +469,13 @@ def main(cmd_line: list[str]) -> None:
                 model_result_lst.extend(CashflowAdjuster(simulation_runner).run(cashflow_years_lst))
         finally:
             simulation_runner.close()
-    log_summary(model_result_lst)
+        simulation_run_lst.extend(simulation_runner.simulation_run_lst)
+
+    summary_df = make_summary_df(model_result_lst)
+    run_df = make_run_df(simulation_run_lst)
+    log_results(summary_df, run_df)
+    results_dir = config_manager.resolve_path(config_manager.get_class_config(RunMontecarloSimulation.__name__)['results_directory'])
+    save_results_to_excel(summary_df, run_df, results_dir / f"{prog_name}_{start_time.strftime(LOG_FILE_TIMESTAMP_FORMAT)}.xlsx")
 
 if __name__ == "__main__":
     start_time = time.perf_counter()
