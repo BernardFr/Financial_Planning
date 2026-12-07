@@ -17,6 +17,7 @@ from typing import cast
 import numpy as np
 import pandas as pd
 from fin_shared.custom_logger import custom_logger as logger
+from fin_shared.montecarlo import step_one_year
 from configuration_manager_class import ConfigurationManager
 from find_most_recent import find_most_recent
 # from cashflow_class import Cashflow 
@@ -441,24 +442,10 @@ class MontecarloSimulation:
         Note: cashflow_val is positive if it is a cashflow going out, and negative if it is a cashflow coming in
         mgt_fee is a positive value that will be subtracted from the portfolio value
         """
-        # print(f"pfolio_ser before year: {portfolio_ser}")
-        # print(f"ror_lst: {ror_lst}")
-        pfolio_ser = portfolio_ser.mul(ror_lst, axis=0)  # add the returns to the portfolio
-        pfolio_value = pfolio_ser.sum()  # always positive - RoR cannot be > 100%
-        management_fee_value = pfolio_value * self.mgt_fee
-        wdrwl_value = - cashflow_val - management_fee_value  # money going out
-        adjusted_pfolio_value = pfolio_value + wdrwl_value
-
-        if adjusted_pfolio_value <= 0.0:  # withdrawls are greater than the portfolio value
-            pfolio_ser = pfolio_ser * adjusted_pfolio_value / pfolio_value
-            return pfolio_ser, True  # Busted - note pfolio_ser is not updated
-        else:
-            # Rebalance the portfolio based on rebalance flag
-            if self.rebalance_flag:
-                pfolio_ser = self.initial_holdings_ser.mul(adjusted_pfolio_value / self.initial_pfolio_value, axis=0)
-            else:
-                pfolio_ser = pfolio_ser.mul(adjusted_pfolio_value / pfolio_value, axis=0)
-            return pfolio_ser, False
+        target_allocation_arr = self.initial_holdings_ser.to_numpy(dtype=float) if self.rebalance_flag else None
+        holding_arr, busted_arr = step_one_year(portfolio_ser.to_numpy(dtype=float), np.asarray(ror_lst, dtype=float),
+                                                cashflow_val, self.mgt_fee, target_allocation_arr)
+        return pd.Series(holding_arr, index=portfolio_ser.index, name=portfolio_ser.name), bool(busted_arr)
 
 
     def generate_correlated_ror(self) -> None:

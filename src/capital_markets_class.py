@@ -10,11 +10,10 @@ import numpy as np
 import pandas as pd
 from numpy.random import default_rng
 
-from scipy.stats import norm
-from scipy.linalg import cholesky
 from sklearn.datasets import make_spd_matrix
 from configuration_manager_class import ConfigurationManager
 from fin_shared.custom_logger import custom_logger as logger
+from fin_shared.montecarlo import PERCENT_TO_UNIT, generate_correlated_ror
 from typing import Any, List, Optional, Sequence, Tuple, cast
 from fin_shared.utilities import error_exit, clean_excel_text
 from find_most_recent import find_most_recent
@@ -182,52 +181,20 @@ class CapitalMarkets:
         if self.stats_df is None or self.corr_df is None:
             self.load_capital_markets_stats()
         stat_df, corr_df = self.stats_df, self.corr_df
+        assert stat_df is not None and corr_df is not None, "capital markets stats are not loaded"
 
-        # Compute eigen values to make sure none is negative - otherwise, cholesky will fail
-        try:
-            assert corr_df is not None, f"corr_df is None"
-            eigen_values = np.linalg.eigvals(corr_df.astype(float))
-        except np.linalg.LinAlgError as e:
-            error_exit(f"correlated_ror could not converge on eigen value decomposition: {e}")
-            raise RuntimeError(f"correlated_ror could not converge on eigen value decomposition: {e}")
-        negative_eigen = [eigen < 0 for eigen in eigen_values ]
-        if any(negative_eigen):
-            error_exit(f"correlated_ror cannot handle matrices with negative eigen values:\n{eigen_values}")
-
-
-        data_series_list = []  # list of nb_asset data series
-        return_list = list[float](stat_df['Expected Return'].values)
-        stddev_list = list[float](stat_df['Standard Deviation'].values)
         if rng_list is None:
             rng_list = [default_rng(seed) for seed in np.random.SeedSequence().spawn(len(stat_df.index))]
-        if len(rng_list) != len(stat_df.index):
-            error_exit(f"generate_correlated_ror: expected {len(stat_df.index)} generators (one per asset class) - got {len(rng_list)}")
-        for rng in rng_list:
-            x1 = norm.rvs(size=self.nb_smpl, loc=0.0, scale=1.0, random_state=rng)  # create a series w/ the desired stats
-            data_series_list.append(x1)  # add data series list to list of lists
-        data_matrix = np.asarray(data_series_list, dtype=float)   # shape: (nb_asset, nb_smpl)
-        c_matrix = cholesky(corr_df, lower=True)
-        # data_df = pd.DataFrame(np.dot(c_matrix, data_series_list), index=stat_df.index)
-        correlated_matrix = c_matrix @ data_matrix                # shape: (nb_asset, nb_smpl)
-        data_df = pd.DataFrame(correlated_matrix, index=stat_df.index)
-
-        # Assign the desired mean and std_dev to each row
-        def mk_lin_interp(mean_val: float, std_val: float):
-            def f(x: float) -> float:
-                return mean_val + std_val * x
-            return f
-        rvs_df = pd.DataFrame(index=stat_df.index, columns=range(self.nb_smpl))
-        for rw, mn, stdv in zip(data_df.index, return_list, stddev_list):
-            rvs_df.loc[rw] = data_df.loc[rw].map(mk_lin_interp(mn, stdv))
+        try:
+            ror_df = generate_correlated_ror(stat_df, corr_df, self.nb_smpl, rng_list)
+        except ValueError as err:
+            error_exit(f"generate_correlated_ror: {err}")
         if DEBUG_FLAG:
-            logger.debug(f"\nDEBUG: comparing target stats vs generated stats ")
-            for nn,idx in enumerate(stat_df.index):
-                logger.debug(f'{idx}  Expected Return: {return_list[nn]} -  Generated Return: {rvs_df.loc[idx].mean()}')
-                logger.debug(f'{idx}  Expected Stddev: {stddev_list[nn]} -  Generated Stddev:  {rvs_df.loc[idx].std()}')
-
-        
-        # Transform numbers from % to multipliers 15% -> 1.15, etc.
-        ror_df = rvs_df.map(lambda x: 1 + 0.01 * x)
+            logger.debug("\nDEBUG: comparing target stats vs generated stats ")
+            generated_pct_df = (ror_df - 1) / PERCENT_TO_UNIT
+            for idx in stat_df.index:
+                logger.debug(f"{idx}  Expected Return: {stat_df.loc[idx, 'Expected Return']} -  Generated Return: {generated_pct_df.loc[idx].mean()}")
+                logger.debug(f"{idx}  Expected Stddev: {stat_df.loc[idx, 'Standard Deviation']} -  Generated Stddev:  {generated_pct_df.loc[idx].std()}")
         return ror_df
 
 
