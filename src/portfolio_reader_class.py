@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 """
 Portfolio readers: read the market value of each holding from a portfolio file.
 
@@ -15,7 +15,7 @@ from typing import Any, cast
 import pandas as pd
 
 from capital_model_class import ASSET_CLASS_PORTFOLIO, TICKER_PORTFOLIO
-from utilities import clean_excel_text, error_exit
+from fin_shared.utilities import clean_excel_text, error_exit
 
 TOTAL_ROW_LABEL = "TOTAL"  # summary row of the positions file - not a holding
 

@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 """
 SimulationWorker: runs one MontecarloSimulation in a dedicated, long-lived process
 
@@ -17,14 +17,15 @@ from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import Any
 
-from custom_logger import setup_logger
+from fin_shared.custom_logger import setup_logger
 
 STOP_COMMAND = None
+CONFIG_DIR = Path(__file__).resolve().parent  # folder of <prog_name>.toml
 
 
 def _worker_loop(simulation: Any, conn: Connection, prog_name: str, log_path: Path | None) -> None:
     """Entry point of the worker process"""
-    setup_logger(prog_name, log_path)  # a spawned process starts with an unconfigured logger
+    setup_logger(prog_name, log_path, CONFIG_DIR)  # a spawned process starts with an unconfigured logger
     if simulation.cross_correlated_rvs_flag and simulation.correlated_ror is None:
         simulation.generate_correlated_ror()  # once per worker
     while (request := conn.recv()) is not STOP_COMMAND:

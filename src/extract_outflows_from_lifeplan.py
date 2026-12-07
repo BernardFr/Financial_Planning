@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 """
 Extract Total Withdrawals by year from the latest Life Plan PDF.
 """
@@ -15,8 +15,8 @@ import pdfplumber as _pdfplumber  # type: ignore[import-not-found]
 pdfplumber: Any = _pdfplumber
 
 from configuration_manager_class import ConfigurationManager
-from custom_logger import custom_logger as logger
-from utilities import start_run_log
+from fin_shared.custom_logger import custom_logger as logger
+from fin_shared.utilities import start_run_log
 
 
 class ExtractorClass:

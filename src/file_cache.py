@@ -28,7 +28,7 @@ from typing import NamedTuple
 
 import pandas as pd
 
-from custom_logger import custom_logger as logger
+from fin_shared.custom_logger import custom_logger as logger
 
 CACHE_SUFFIX = ".json"
 TMP_SUFFIX = ".json.tmp"

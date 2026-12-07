@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 """
 map_etf_asset_class.py
 
@@ -34,8 +34,8 @@ import anthropic
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
 from configuration_manager_class import ConfigurationManager
 from find_most_recent import find_most_recent
-from custom_logger import custom_logger as logger
-from utilities import clean_excel_text, start_run_log
+from fin_shared.custom_logger import custom_logger as logger
+from fin_shared.utilities import clean_excel_text, start_run_log
 from claude_model_manager import ClaudeModelManager, ModelSelectionError
 from etf_mapping_merge import ask_keep_new_mapping, ask_reuse_existing_mappings, apply_fixed_mappings, merge_mappings, KeepNewMapping
 

@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 
 """
 Runs Monte Carlo simulations to determine the likelihood that a given investment strategy will succeed, based on the
@@ -37,15 +37,15 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 import numpy as np
 import pandas as pd
-from custom_logger import LOG_FILE_TIMESTAMP_FORMAT, custom_logger as logger, log_blank_line, log_file_path
-from excel_utilities import format_worksheet
+from fin_shared.custom_logger import LOG_FILE_TIMESTAMP_FORMAT, custom_logger as logger, log_blank_line, log_file_path
+from fin_shared.excel_utilities import format_worksheet
 from openpyxl.styles import PatternFill
 from configuration_manager_class import ConfigurationManager
 from capital_model_class import CapitalModel, CapitalModelLoader
 from montecarlo_simulation_class import (CASHFLOW_MODES, Adjustment, AdjustmentMode, MontecarloSimulation,
                                           MontecarloSimulationDataLoader, adjust_withdrawals)
 from simulation_worker_class import SimulationWorker
-from utilities import error_exit, print_elapsed_time, start_run_log
+from fin_shared.utilities import error_exit, print_elapsed_time, start_run_log
 from collections import Counter
 
 SUMMARY_COLUMNS = {'model': 'Model', 'adjustment': 'Adjustment', 'nb_iter': 'Iterations',

@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 
 """
 Capital Markets Operations 
@@ -14,9 +14,9 @@ from scipy.stats import norm
 from scipy.linalg import cholesky
 from sklearn.datasets import make_spd_matrix
 from configuration_manager_class import ConfigurationManager
-from custom_logger import custom_logger as logger
+from fin_shared.custom_logger import custom_logger as logger
 from typing import Any, List, Optional, Sequence, Tuple, cast
-from utilities import error_exit, clean_excel_text
+from fin_shared.utilities import error_exit, clean_excel_text
 from find_most_recent import find_most_recent
 
 XLabelLenDefault = 5  # Length of the X axis labels

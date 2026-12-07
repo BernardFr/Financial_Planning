@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 """
 Tests for RunMontecarloSimulation: every iteration starts from the same random-number state (common random numbers),
 for single- and multi-CPU runs and for each adjustment - so repeating an iteration with the same multiplier gives

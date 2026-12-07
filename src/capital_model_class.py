@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 """
 Capital markets models: which models to run, and a check that their inputs are current.
 
@@ -16,9 +16,9 @@ from datetime import datetime
 from typing import Any
 
 from configuration_manager_class import ConfigurationManager
-from custom_logger import custom_logger as logger
+from fin_shared.custom_logger import custom_logger as logger
 from find_most_recent import DEFAULT_DATE_FORMAT, find_most_recent
-from utilities import error_exit
+from fin_shared.utilities import error_exit
 
 ASSET_CLASS_PORTFOLIO = "asset_class"  # portfolio file: market value by asset class
 TICKER_PORTFOLIO = "ticker"  # portfolio file: Positions file, market value by ticker

@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 """
 claude_model_manager.py
 
@@ -16,8 +16,8 @@ from pathlib import Path
 
 import anthropic
 from configuration_manager_class import ConfigurationManager
-from custom_logger import custom_logger as logger
-from utilities import start_run_log
+from fin_shared.custom_logger import custom_logger as logger
+from fin_shared.utilities import start_run_log
 
 DEFAULT_REFRESH_DAYS = 7
 

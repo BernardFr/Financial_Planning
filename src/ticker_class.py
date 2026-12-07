@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
-from custom_logger import custom_logger as logger
+from fin_shared.custom_logger import custom_logger as logger
 from file_cache import FileCache
 
 YF_INTERVAL = "1d"

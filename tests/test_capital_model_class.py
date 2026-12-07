@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 """
 Tests for CapitalModelLoader: model selection (--capm), and the check that stops the run when a model's mapped file
 is missing or older than the newest Positions file

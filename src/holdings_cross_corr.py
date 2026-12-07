@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 
 """
 holdings_cross_corr.py
@@ -23,10 +23,10 @@ from typing import cast
 import pandas as pd
 import numpy as np
 
-from custom_logger import custom_logger as logger
-from utilities import start_run_log
+from fin_shared.custom_logger import custom_logger as logger
+from fin_shared.utilities import start_run_log
 from file_cache import FileCache
-from ticker_class import Ticker, ADJ_CLOSE_COLUMN, TRADING_DAYS_PER_YEAR
+from ticker_class import Ticker, ADJ_CLOSE_COLUMN
 
 DEBUG = False
 MAX_COUNT = 3

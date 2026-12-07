@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 """
 Tests for SimulationWorker: per-worker setup runs once, every iteration starts from the same state,
 the parent's multiplier is applied, worker errors reach the parent, and the worker's logger is set up
@@ -107,7 +107,7 @@ def test_worker_error_is_raised_in_parent_and_worker_survives() -> None:
 class LoggerProbeSimulation(FakeSimulation):
     """run() reports whether the logger of the worker process has handlers"""
     def run(self) -> bool:  # type: ignore[override]
-        from custom_logger import custom_logger
+        from fin_shared.custom_logger import custom_logger
         return bool(custom_logger.handlers)
 
 
@@ -124,7 +124,7 @@ def test_worker_process_sets_up_its_logger() -> None:
 class LogPathProbeSimulation(FakeSimulation):
     """run() reports the log file of the worker process"""
     def run(self) -> Path | None:  # type: ignore[override]
-        from custom_logger import log_file_path
+        from fin_shared.custom_logger import log_file_path
         return log_file_path()
 
 

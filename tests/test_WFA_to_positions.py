@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 """
 Tests for WFAtoPositionsClass: positions are extracted from every configured section (ETFs and Stocks)
 """

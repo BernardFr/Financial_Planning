@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 """
 Tests for yf_ticker_map: holdings tickers are looked up on Yahoo Finance
 under their mapped symbol, while data and cache stay keyed by the holdings ticker.

@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 """
 Tests for the ETF -> asset class mapper (Morningstar and JPM models) and its etf_mapping_merge module:
 re-use vs refresh, merging new classifications, asking old vs new on differences, fixed mappings (BRK.B),

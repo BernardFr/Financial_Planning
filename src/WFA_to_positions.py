@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 
 """
 Find the most recent WFA holdings file and convert it to a positions spreadsheet.
@@ -12,8 +12,8 @@ import pandas as pd
 
 from configuration_manager_class import ConfigurationManager
 from find_most_recent import find_most_recent
-from custom_logger import custom_logger as logger
-from utilities import clean_excel_text, start_run_log
+from fin_shared.custom_logger import custom_logger as logger
+from fin_shared.utilities import clean_excel_text, start_run_log
 
 
 def dollar_str(x: float) -> str:

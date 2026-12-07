@@ -6,9 +6,9 @@ from typing import Dict, List, cast
 
 import pandas as pd
 
-from custom_logger import custom_logger as logger
+from fin_shared.custom_logger import custom_logger as logger
 from mv_configuration_manager_class import ConfigurationManager
-from mv_utils import clean_excel_text
+from fin_shared.utilities import clean_excel_text
 
 Cols_2_Keep = ['Symbol', 'Account Number', 'Shares', 'Description', 'Tax Term']
 account_map: Dict[str, str] = {'*8475': 'BRKG', '*3672': '401K'}

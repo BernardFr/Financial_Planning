@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 """
 Shared logic for the ETF -> asset class mapper (map_etf_asset_class.py - one pass per capital markets model):
 - ask whether to re-use the existing mappings or refresh them all
@@ -15,7 +15,7 @@ from typing import cast
 
 import pandas as pd
 
-from custom_logger import custom_logger as logger
+from fin_shared.custom_logger import custom_logger as logger
 
 REUSE_ANSWERS = ("", "y", "yes")       # Enter defaults to re-using the existing mappings
 REFRESH_ANSWERS = ("r", "refresh")

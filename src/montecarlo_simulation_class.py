@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 
 """
 This class is used to run the Montecarlo simulation
@@ -16,7 +16,7 @@ from enum import StrEnum
 from typing import cast
 import numpy as np
 import pandas as pd
-from custom_logger import custom_logger as logger
+from fin_shared.custom_logger import custom_logger as logger
 from configuration_manager_class import ConfigurationManager
 from find_most_recent import find_most_recent
 # from cashflow_class import Cashflow 
@@ -24,7 +24,7 @@ from capital_markets_class import CapitalMarkets
 from capital_model_class import CapitalModel, CapitalModelLoader
 from portfolio_reader_class import make_portfolio_reader
 from arrayrandgen_class import ArrayRandGen
-from utilities import error_exit, dollar_str, clean_excel_text
+from fin_shared.utilities import error_exit, dollar_str, clean_excel_text
 import collections
 import sys
 DEBUG_FLAG = False

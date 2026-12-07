@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 """
 Scaffold: the starting point for a new program of this project.
 
@@ -22,9 +22,9 @@ from pathlib import Path
 import pandas as pd
 
 from configuration_manager_class import ConfigurationManager
-from custom_logger import LOG_FILE_TIMESTAMP_FORMAT, custom_logger as logger
-from excel_utilities import format_worksheet
-from utilities import error_exit, print_elapsed_time, start_run_log
+from fin_shared.custom_logger import LOG_FILE_TIMESTAMP_FORMAT, custom_logger as logger
+from fin_shared.excel_utilities import format_worksheet
+from fin_shared.utilities import error_exit, print_elapsed_time, start_run_log
 
 RESULTS_SHEET = "Results"
 RESULT_COLUMNS = ["Item", "Value"]

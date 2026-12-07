@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 """
 Tests for extract_outflows_from_lifeplan.ExtractorClass: find the latest Life Plan PDF, read the
 Total Withdrawals row of each year, and save it to Excel.

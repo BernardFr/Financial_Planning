@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 """
 Tests for FileCache: one file per ticker (the most recent), monthly staleness,
 round-trip of the JSON format, and tickers that contain the name separator.

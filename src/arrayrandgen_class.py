@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 
 """
 Use test_rng.py to test the ArrayRandGen class
@@ -6,7 +6,7 @@ Use test_rng.py to test the ArrayRandGen class
 
 
 import numpy as np
-from custom_logger import custom_logger as logger
+from fin_shared.custom_logger import custom_logger as logger
 from configuration_manager_class import ConfigurationManager
 import sys
 DEBUG_FLAG = False

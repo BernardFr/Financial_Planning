@@ -3,6 +3,9 @@
     "[python]": {
         "editor.wordWrap": "bounded",
         "editor.wordWrapColumn": 120,
-        "editor.rulers": [120]
-    }
+        "editor.rulers": [
+            120
+        ]
+    },
+    "python.defaultInterpreterPath": "/Users/bfraenkel/Documents/Code/.venv/bin/python"
 }

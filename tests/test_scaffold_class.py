@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 """
 Tests for ScaffoldClass: the settings are validated, run() returns the results, and save_to_excel() writes them.
 Copy this file with scaffold_class.py when you make a new program.

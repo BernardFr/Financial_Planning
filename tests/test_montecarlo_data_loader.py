@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 """
 Tests for MontecarloSimulationDataLoader: data is loaded once and shared by all per-CPU MontecarloSimulation objects,
 for each capital markets model (Morningstar, JPM, Cross_Corr)

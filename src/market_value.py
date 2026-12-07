@@ -1,4 +1,4 @@
-#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
+#!/Users/bfraenkel/Documents/Code/.venv/bin/python
 """
 Compute the market value of the portfolio for today.
 
@@ -29,10 +29,10 @@ import pandas as pd
 import yfinance as yf
 
 from mv_configuration_manager_class import ConfigurationManager
-from custom_logger import custom_logger as logger
-from utilities import start_run_log
+from fin_shared.custom_logger import custom_logger as logger
+from fin_shared.utilities import start_run_log
 from mv_data_loader_class import DataLoader
-from mv_utils import clean_excel_text, get_prog_name, to_dollar_str
+from fin_shared.utilities import clean_excel_text, get_prog_name, to_dollar_str
 
 MARKET_VALUE_SHEET = 'Market Value'
 MARKET_VALUE_COL = 'Market Value'
