@@ -33,6 +33,60 @@ Financial Plan
       2. Run the simulation with N = `nb_cpu` worker processes. For each adjustment mode in `adjustment_modes` (`assets`, `cashflow`, `late_cashflow`), adjust the multiplier until the confidence level reaches the target
    4. Show the table of all simulation runs and a summary table: one row per model and adjustment. Save both to `Results/run_montecarlo_simulation_<timestamp>.xlsx`
 
+## Synopsis Flow
+
+The numbers in the boxes are the step numbers of the Synopsis.
+
+```mermaid
+flowchart TD
+    subgraph S1["1. Get the latest data files - if necessary"]
+        H["1.1 Download the WF holdings<br/>WFA_Portfolio_Positions_*.xlsx"]:::manual
+        C["1.2 Download the capital markets assumptions<br/>and extract the stats - Stats and Correlation tabs"]:::manual
+        U{"1.3 Holdings or<br/>stats updated?"}:::decision
+        W2P["1.3.1 WFA_to_positions.py"]:::program
+        POS[("Positions_*.xlsx")]:::data
+        MAP["1.3.2 map_etf_asset_class.py<br/>Morningstar, JPM"]:::program
+        PAC[("Data/&lt;Model&gt;/<br/>portfolio_by_Asset_class_*.xlsx")]:::data
+        HCC["1.3.3 holdings_cross_corr.py<br/>Cross_Corr"]:::program
+        CC[("Data/Cross_Corr/<br/>holdings_cross_corr_out_*.xlsx")]:::data
+        LP["1.4 Download the new life plan PDF<br/>if the cashflow changed"]:::manual
+        EXT["1.4 extract_outflows_from_lifeplan.py"]:::program
+        CF[("WFA_life_plan_*.xlsx")]:::data
+
+        H --> U
+        C --> U
+        U -- Yes --> W2P --> POS
+        POS --> MAP --> PAC
+        POS --> HCC --> CC
+        LP --> EXT --> CF
+    end
+
+    subgraph S2["2. src/run_montecarlo_simulation.py"]
+        CFG["2.1 Load the config and the inputs in Data/"]:::program
+        CHK{"2.2 Inputs current?"}:::decision
+        STOP(["Stop - the log names the program to run"]):::stop
+        LOOP["2.3 For each model: Morningstar, JPM, Cross_Corr<br/>2.3.1 Generate the RoR sequences<br/>2.3.2 For each adjustment mode, adjust the multiplier<br/>until the confidence level reaches the target"]:::program
+        OUT[("2.4 Summary and all runs<br/>Results/run_montecarlo_simulation_*.xlsx")]:::data
+
+        CFG --> CHK
+        CHK -- No --> STOP
+        CHK -- Yes --> LOOP --> OUT
+    end
+
+    U -- No --> CFG
+    PAC --> CFG
+    CC --> CFG
+    CF --> CFG
+
+    classDef manual fill:#FFF2CC,stroke:#B7950B
+    classDef program fill:#DAE8FC,stroke:#6C8EBF
+    classDef data fill:#E2EFDA,stroke:#548235
+    classDef decision fill:#F8CECC,stroke:#B85450
+    classDef stop fill:#F5F5F5,stroke:#666666
+```
+
+Legend: yellow - manual step, blue - program, green - data file, red - decision.
+
 
 ### Options / Flags
 
