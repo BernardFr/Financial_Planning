@@ -12,10 +12,10 @@ The project calculates the probability that a retirement portfolio can pay for t
 The main program is `src/run_montecarlo_simulation.py`.
 It simulates the portfolio for each year of the plan, many times, with random rates of return (RoR).
 The confidence level is the percentage of simulations in which the portfolio does not go to zero.
-When the confidence level is not at the target, the program changes one item (the adjustment) and runs the simulation again:
+When the confidence level is not at the target, the program changes one item (the adjustment) and runs the simulation again. There are 3 adjustment modes:
 
-* **Assets**: the starting portfolio value.
-* **Cashflow**: the withdrawals of the first N years.
+* **Assets**: the starting portfolio value is adjusted.
+* **Cashflow**: the withdrawals (cashflow) of the first N years  are adjusted.
 * **Late cashflow**: the withdrawals after the first N years.
 
 The program does this for each capital markets model: Morningstar, JPM and Cross_Corr.
@@ -271,9 +271,65 @@ The adjustments never change income (negative cashflow values).
 
 The log file and the Excel file of a run have the same timestamp.
 
-## 7. Configuration
+## 7. Companion Programs
 
-Each program reads `src/<program>.toml`. `ConfigurationManager.get_class_config(<class>)` merges the `[default]` table with the table of the class.
+`run_montecarlo_simulation.py` is the main program of the project. The companion programs below are also main programs.
+They make the input files of the simulation, or do related tasks. Each one has its own configuration file in `src/`.
+For the order in which to run them, see the Synopsis of [Financial_Plan Read_Me.md](../Financial_Plan%20Read_Me.md).
+
+<table width="100%">
+  <tr>
+    <th width="17%" align="left">Program</th>
+    <th width="17%" align="left">Configuration file</th>
+    <th width="44%" align="left">Function</th>
+    <th width="22%" align="left">Output</th>
+  </tr>
+  <tr>
+    <td valign="top"><code>WFA_<wbr>to_<wbr>positions.py</code></td>
+    <td valign="top"><code>WFA_<wbr>to_<wbr>positions.toml</code></td>
+    <td valign="top">Finds the most recent holdings export from Wells Fargo Advisors (WFA) and adds the positions of each ETF ticker.</td>
+    <td valign="top"><code>Data/<wbr>Positions_<wbr>YYYY_MM_DD.xlsx</code></td>
+  </tr>
+  <tr>
+    <td valign="top"><code>extract_<wbr>outflows_<wbr>from_<wbr>lifeplan.py</code></td>
+    <td valign="top"><code>extract_<wbr>outflows_<wbr>from_<wbr>lifeplan.toml</code></td>
+    <td valign="top">Extracts the total withdrawals of each year from the most recent life plan PDF.</td>
+    <td valign="top"><code>Data/<wbr>WFA_<wbr>life_<wbr>plan_<wbr>YYYY_MM_DD.xlsx</code></td>
+  </tr>
+  <tr>
+    <td valign="top"><code>map_<wbr>etf_<wbr>asset_<wbr>class.py</code></td>
+    <td valign="top"><code>map_<wbr>etf_<wbr>asset_<wbr>class.toml</code></td>
+    <td valign="top">Maps each ETF of the newest Positions file to an asset class of each asset class model (Morningstar, JPM). It uses etfdb.com and the Claude API. <code>--capm &lt;model&gt;</code> maps one model.</td>
+    <td valign="top"><code>Data/<wbr>&lt;Model&gt;/<wbr>etf_<wbr>asset_<wbr>class_<wbr>map*_<wbr>YYYY_MM_DD.xlsx</code><br><code>Data/<wbr>&lt;Model&gt;/<wbr>portfolio_<wbr>by_<wbr>Asset_<wbr>class_<wbr>YYYY_MM_DD.xlsx</code></td>
+  </tr>
+  <tr>
+    <td valign="top"><code>holdings_<wbr>cross_<wbr>corr.py</code></td>
+    <td valign="top"><code>holdings_<wbr>cross_<wbr>corr.toml</code></td>
+    <td valign="top">Gets 10 years of daily prices from Yahoo Finance for each ticker of the newest Positions file. Calculates the expected return, the standard deviation and the cross-correlation of the tickers. Keeps the prices in a cache, <code>Data/Cross_Corr_Cache/</code>.</td>
+    <td valign="top"><code>Data/<wbr>Cross_<wbr>Corr/<wbr>holdings_<wbr>cross_<wbr>corr_<wbr>out_<wbr>YYYY_MM_DD.xlsx</code></td>
+  </tr>
+  <tr>
+    <td valign="top"><code>market_<wbr>value.py</code></td>
+    <td valign="top"><code>market_<wbr>value.toml</code></td>
+    <td valign="top">Calculates the market value of the portfolio for today with the last close prices from Yahoo Finance, and compares it with the history. It is independent of the simulation and uses its own <code>mv_*.py</code> modules.</td>
+    <td valign="top"><code>market_<wbr>value.xlsx</code> in the holdings folder (<code>HOME_DIR</code> + <code>DATA_DIR</code>): one sheet for today, and one line in the <code>Market Value</code> sheet</td>
+  </tr>
+  <tr>
+    <td valign="top"><code>claude_<wbr>model_<wbr>manager.py</code></td>
+    <td valign="top"><code>claude_<wbr>model_<wbr>manager.toml</code></td>
+    <td valign="top">Validates and selects the Claude model, and keeps the selection in a cache. <code>map_etf_asset_class.py</code> uses it. It can also run alone.</td>
+    <td valign="top"><code>claude_<wbr>model_<wbr>cache.json</code></td>
+  </tr>
+</table>
+
+`show_cache.py` shows the cached price series of a ticker. It reads `holdings_cross_corr.toml`.
+
+## 8. Configuration
+
+Each main program has its own configuration file in `src/`, with the same name as the program: for example, `map_etf_asset_class.py` reads `map_etf_asset_class.toml`.
+All the settings of the simulation are in `src/run_montecarlo_simulation.toml`.
+
+In a program, `ConfigurationManager.get_class_config(<class name>)` merges the `[default]` table with the table of that class.
 A relative path in a `.toml` file starts at `src/`.
 `[meta] log_level` sets the log level.
 
@@ -296,7 +352,7 @@ The main settings of `run_montecarlo_simulation.toml`:
 
 Command-line options: `--capm <model>` runs one model. `-u <nb_cpu>` and `-c <run_cnt>` override the `.toml` values.
 
-## 8. Code Organization
+## 9. Code Organization
 
 | Group | Modules | Role |
 | --- | --- | --- |
@@ -330,7 +386,7 @@ flowchart TD
     MSC --> Infra
 ```
 
-## 9. Tests
+## 10. Tests
 
 The test suite is in `tests/`. To run it:
 
