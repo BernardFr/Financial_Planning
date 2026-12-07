@@ -10,17 +10,14 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
-from typing import cast
 
 import numpy as np
 import pandas as pd
-import yfinance as yf
-
 from fin_shared.custom_logger import custom_logger as logger
+from fin_shared.market_data import download_price
 from file_cache import FileCache
 
-YF_INTERVAL = "1d"
-YF_PRICE_COLUMN = "Adj Close"
+YEARS_PERIOD_SUFFIX = "y"  # yfinance period, e.g. "10y"
 DATE_COLUMN = "date"
 ADJ_CLOSE_COLUMN = "adj_close"
 LOG_RETURN_COLUMN = "log_return"
@@ -61,18 +58,11 @@ class Ticker:
         return [cls(symbol, yf_ticker_map.get(symbol)) for symbol in symbol_ser]
 
     def download(self, years: int) -> pd.DataFrame:
-        """Daily Adj Close for the last ``years`` years, with daily log returns."""
-        hist = yf.Ticker(self.yf_symbol).history(
-            period=f"{years}y", interval=YF_INTERVAL, auto_adjust=False, actions=False
-        )
-        if hist.empty or YF_PRICE_COLUMN not in hist.columns:
-            raise ValueError(f"No '{YF_PRICE_COLUMN}' data returned for {self.yf_symbol}")
+        """Daily adjusted close for the last ``years`` years, with daily log returns."""
+        price_ser = download_price(self.yf_symbol, period=f"{years}{YEARS_PERIOD_SUFFIX}")
+        price_ser.index = pd.DatetimeIndex(price_ser.index).normalize().rename(DATE_COLUMN)
 
-        s = hist[YF_PRICE_COLUMN].dropna()
-        s.index = pd.DatetimeIndex(s.index).tz_localize(None).normalize().rename(DATE_COLUMN)
-        s = cast(pd.Series, s[~s.index.duplicated(keep="last")]).sort_index()
-
-        df = pd.DataFrame({ADJ_CLOSE_COLUMN: s})
+        df = pd.DataFrame({ADJ_CLOSE_COLUMN: price_ser})
         df[LOG_RETURN_COLUMN] = np.log(df[ADJ_CLOSE_COLUMN] / df[ADJ_CLOSE_COLUMN].shift(1))  # daily log returns
         return df
 
