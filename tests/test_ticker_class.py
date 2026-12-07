@@ -1,4 +1,4 @@
-#!/usr/local/bin/python3
+#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
 """
 Tests for Ticker: reading the positions file, Yahoo symbol mapping,
 the stale-cache fallback when a download fails, and return statistics.

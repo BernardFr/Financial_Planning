@@ -1,6 +1,8 @@
 Financial Plan
 ===
 
+**NOTE**: All executable files use **.venv**, i.e. `xxx/Financial_Plan/.venv/bin/python3`
+
 # Synopsis
 
 1. Get the latest data files - if necessary

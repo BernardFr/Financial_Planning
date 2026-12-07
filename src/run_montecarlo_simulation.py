@@ -1,4 +1,4 @@
-#!/usr/local/bin/python3
+#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
 
 """
 Runs Monte Carlo simulations to determine the likelihood that a given investment strategy will succeed, based on the
@@ -48,13 +48,12 @@ from capital_model_class import CapitalModel, CapitalModelLoader
 from montecarlo_simulation_class import (CASHFLOW_MODES, Adjustment, AdjustmentMode, MontecarloSimulation,
                                           MontecarloSimulationDataLoader, adjust_withdrawals)
 from simulation_worker_class import SimulationWorker
-from utilities import error_exit, git_version
+from utilities import error_exit, git_version, print_elapsed_time
 from collections import Counter
 
 DEBUG = False
 # Configuration
 plt.style.use('seaborn-v0_8-deep')
-SECONDS_PER_MINUTE = 60
 SUMMARY_COLUMNS = {'model': 'Model', 'adjustment': 'Adjustment', 'nb_iter': 'Iterations',
                    'initial_confidence_level': 'Initial Confidence %', 'multiplier': 'Multiplier',
                    'adjusted_value': 'Adjusted Value', 'final_confidence_level': 'Final Confidence %',
@@ -76,12 +75,6 @@ STATUS_MAX_ITER = "Max iterations"
 MULTIPLIER_DECIMALS = 6  # round the multiplier steps - so 0.8 + 8 * 0.025 is exactly 1.0
 max_iter_to_print_param = 1e4  # Save iteration results if nb_iter_param smaller than this
 pd.options.display.float_format = '{:,.2f}'.format  # Display 2 decimal places and commas for floats
-
-def print_elapsed_time(start_time: float) -> None:
-    elapsed_minutes, elapsed_seconds = divmod(round(time.perf_counter() - start_time), SECONDS_PER_MINUTE)
-    print(f"\nDone in {elapsed_minutes} minutes and {elapsed_seconds} seconds")
-    return None
-
 
 @dataclass
 class ModelResult:

@@ -1,4 +1,4 @@
-#!/usr/local/bin/python3
+#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
 """
 Tests for SimulationWorker: per-worker setup runs once, every iteration starts from the same state,
 the parent's multiplier is applied, worker errors reach the parent, and the worker's logger is set up

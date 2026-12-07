@@ -1,4 +1,4 @@
-#!/usr/local/bin/python3
+#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
 """
 Shared logic for the ETF -> asset class mappers (map_etf_asset_class.py and map_etf_asset_class_jpm.py):
 - ask whether to re-use the existing mappings or refresh them all

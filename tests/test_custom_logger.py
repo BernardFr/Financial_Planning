@@ -1,4 +1,4 @@
-#!/usr/local/bin/python3
+#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
 """
 Tests for custom_logger: the log level comes from [meta] log_level in <prog_name>.toml,
 the log of each run goes to its own file in Logs/, and log_blank_line writes an empty line.

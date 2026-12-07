@@ -1,4 +1,4 @@
-#!/usr/local/bin/python3
+#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
 """
 Tests for utilities.git_version: the short commit hash and the branch of the code, and a fallback when git fails
 """

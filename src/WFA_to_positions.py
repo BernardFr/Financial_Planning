@@ -1,4 +1,4 @@
-#!/usr/local/bin/python3
+#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
 
 """
 Find the most recent WFA holdings file and convert it to a positions spreadsheet.

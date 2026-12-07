@@ -1,0 +1,17 @@
+# Settings of scaffold_class.py - copy and rename with the name of the new program
+# A relative path starts at the folder of this file (src/)
+
+[meta]
+# Starting log level for custom_logger: DEBUG, INFO, WARNING, ERROR or CRITICAL
+log_level = "INFO"
+
+[default]
+# Settings shared by all classes - the command line can override some of them
+
+[ConfigurationManager]
+PLT_STYLE = 'seaborn-v0_8-deep'
+
+[ScaffoldClass]
+# Folder of the Excel results: <output_directory>/scaffold_class_<YYYY_MM_DD_HHMMSS>.xlsx
+output_directory = '../Results'
+item_cnt = 3  # Number of result rows - replace with the settings of the new class

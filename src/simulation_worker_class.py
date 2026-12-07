@@ -1,4 +1,4 @@
-#!/usr/local/bin/python3
+#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
 """
 SimulationWorker: runs one MontecarloSimulation in a dedicated, long-lived process
 

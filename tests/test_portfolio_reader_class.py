@@ -1,4 +1,4 @@
-#!/usr/local/bin/python3
+#!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
 """
 Tests for the portfolio readers: market value by asset class (Morningstar, JPM) or by ticker (Cross_Corr)
 """

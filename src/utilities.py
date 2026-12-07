@@ -2,6 +2,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 import pandas as pd
 import datetime as dt
@@ -18,6 +19,7 @@ XL_col_1_width = 18  # Width of 1st column
 UNKNOWN_CALLER = "<unknown>"  # error_exit: when the calling function cannot be found
 GIT_VERSION_UNKNOWN = "unknown"  # git_version: when git or the repository is not available
 GIT_DIR = Path(__file__).resolve().parent  # git commands run in src/ - inside the repository
+SECONDS_PER_MINUTE = 60
 
 def clean_text(value):
     """Strip non-printable/non-ASCII characters (e.g. Excel's non-breaking spaces, smart
@@ -93,6 +95,13 @@ def git_version() -> str:
         return GIT_VERSION_UNKNOWN
     version = f"{commit} ({branch})"
     return f"{version} + uncommitted changes" if changes else version
+
+
+def print_elapsed_time(start_time: float) -> None:
+    """Print the time since start_time, a time.perf_counter() value, in minutes and seconds"""
+    elapsed_minutes, elapsed_seconds = divmod(round(time.perf_counter() - start_time), SECONDS_PER_MINUTE)
+    print(f"\nDone in {elapsed_minutes} minutes and {elapsed_seconds} seconds")
+    return None
 
 
 def make_date_string() -> str:
