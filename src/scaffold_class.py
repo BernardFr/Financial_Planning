@@ -15,7 +15,6 @@ The program:
 4. Prints the elapsed time at the end.
 """
 
-import datetime as dt
 import sys
 import time
 from pathlib import Path
@@ -23,9 +22,9 @@ from pathlib import Path
 import pandas as pd
 
 from configuration_manager_class import ConfigurationManager
-from custom_logger import LOG_FILE_TIMESTAMP_FORMAT, custom_logger as logger, session_log_path, setup_logger
+from custom_logger import LOG_FILE_TIMESTAMP_FORMAT, custom_logger as logger
 from excel_utilities import format_worksheet
-from utilities import error_exit, git_version, print_elapsed_time
+from utilities import error_exit, print_elapsed_time, start_run_log
 
 RESULTS_SHEET = "Results"
 RESULT_COLUMNS = ["Item", "Value"]
@@ -64,11 +63,8 @@ class ScaffoldClass:
 
 
 def main(cmd_line: list[str]) -> None:
-    start_time = dt.datetime.now()
     prog_name = Path(cmd_line[0]).stem
-    # One log file for each run, in Logs/ - log level from [meta] log_level in <prog>.toml
-    setup_logger(prog_name, session_log_path(prog_name, start_time))
-    logger.info(f"Git version: {git_version()} - Start time: {start_time:%Y-%m-%d %H:%M:%S}")
+    start_time = start_run_log(prog_name)
     config_manager = ConfigurationManager(cmd_line)
 
     scaffold_class = ScaffoldClass(config_manager)

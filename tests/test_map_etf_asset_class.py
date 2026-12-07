@@ -7,7 +7,7 @@ No Claude API calls or web scraping: classification results are built directly
 """
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 import pytest
@@ -80,7 +80,8 @@ def make_mapper(model_name: str, directory: Path, existing_map: bool = True) -> 
     if existing_map:
         pd.DataFrame([map_row("VTI", "Large Blend"), map_row("BND", "Intermediate Core Bond")], columns=MAP_COLUMNS).to_excel(
             directory / EXISTING_MAP_NAME, index=False)
-    return map_etf_asset_class.MapETFToAssetClass(FakeConfigManager(directory), make_mapping_model(model_name, directory))
+    return map_etf_asset_class.MapETFToAssetClass(FakeConfigManager(directory),  # type: ignore[arg-type]
+                                                  make_mapping_model(model_name, directory))
 
 
 def result(ticker: str, asset_class: str | None) -> ClassificationResult:
@@ -89,7 +90,7 @@ def result(ticker: str, asset_class: str | None) -> ClassificationResult:
 
 
 def read_map(saved_file: str) -> pd.Series:
-    return pd.read_excel(saved_file).set_index("Ticker")["Asset_class"]
+    return cast(pd.Series, pd.read_excel(saved_file).set_index("Ticker")["Asset_class"])
 
 
 # ── Mapper (both models) ────────────────────────────────────────────────────────
@@ -144,8 +145,8 @@ def test_positions_use_fixed_mapping_even_if_map_file_lacks_it(model_name: str, 
     out_file = map_etf_asset_class.map_positions_to_Asset_classes(
         str(tmp_path / "Positions_2026_11_04.xlsx"), str(tmp_path / EXISTING_MAP_NAME), "2026_11_04", mapper.fixed_mappings)
 
-    by_class = pd.read_excel(out_file).set_index("Asset_class")["Market Value"]
-    assert by_class["Large Value"] == 4.0
+    by_class = cast(pd.Series, pd.read_excel(out_file).set_index("Asset_class")["Market Value"])
+    assert by_class.at["Large Value"] == 4.0
 
 
 @pytest.mark.parametrize("model_name", MODEL_NAMES)

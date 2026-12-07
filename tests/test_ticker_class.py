@@ -83,8 +83,8 @@ def test_stats_cagr_from_prices() -> None:
 
     years = (pd.Timestamp(days[-1]) - pd.Timestamp(days[0])).days / DAYS_PER_YEAR
     assert stats.name == "SPY"
-    assert stats["cagr"] == pytest.approx(2 ** (1 / years) - 1)
-    assert not stats.isna().any()
+    assert stats.at["cagr"] == pytest.approx(2 ** (1 / years) - 1)
+    assert not bool(stats.isna().any())
 
 
 def test_compute_stats_one_row_per_ticker() -> None:

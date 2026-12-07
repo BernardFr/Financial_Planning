@@ -31,15 +31,13 @@ Inputs - in ../Data: use find_most_recent helper function to find the most recen
 # FYI: CONVENTION: all financial amounts are stored as positive / negative values for credit/liability -> this means
 #  they are always added (no subtraction)
 
-import datetime as dt
 import sys
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 import numpy as np
 import pandas as pd
-from custom_logger import (LOG_FILE_TIMESTAMP_FORMAT, custom_logger as logger, log_blank_line, log_file_path,
-                           session_log_path, setup_logger)
+from custom_logger import LOG_FILE_TIMESTAMP_FORMAT, custom_logger as logger, log_blank_line, log_file_path
 from excel_utilities import format_worksheet
 from openpyxl.styles import PatternFill
 from configuration_manager_class import ConfigurationManager
@@ -47,7 +45,7 @@ from capital_model_class import CapitalModel, CapitalModelLoader
 from montecarlo_simulation_class import (CASHFLOW_MODES, Adjustment, AdjustmentMode, MontecarloSimulation,
                                           MontecarloSimulationDataLoader, adjust_withdrawals)
 from simulation_worker_class import SimulationWorker
-from utilities import error_exit, git_version, print_elapsed_time
+from utilities import error_exit, print_elapsed_time, start_run_log
 from collections import Counter
 
 SUMMARY_COLUMNS = {'model': 'Model', 'adjustment': 'Adjustment', 'nb_iter': 'Iterations',
@@ -497,11 +495,8 @@ def shade_reached_rows(worksheet, summary_df: pd.DataFrame) -> None:
 
 
 def main(cmd_line: list[str]) -> None:
-    start_time = dt.datetime.now()
     prog_name = Path(cmd_line[0]).stem
-    # One log file for each run, in Logs/ - log level from [meta] log_level in <prog>.toml
-    setup_logger(prog_name, session_log_path(prog_name, start_time))
-    logger.info(f"Git version: {git_version()} - Start time: {start_time:%Y-%m-%d %H:%M:%S}")
+    start_time = start_run_log(prog_name)
     config_manager = ConfigurationManager(cmd_line)
     capital_model_loader = CapitalModelLoader(config_manager)
     capital_model_lst = capital_model_loader.select_models()

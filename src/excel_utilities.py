@@ -1,7 +1,6 @@
 from copy import copy
 
 from openpyxl.styles import Border
-from openpyxl.styles import PatternFill
 from openpyxl.styles import Side
 from custom_logger import custom_logger as logger
 

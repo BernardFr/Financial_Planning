@@ -38,7 +38,7 @@ def processor():
     """Make a processor without config files. Point the output to the tests/ directory."""
     TEST_XL_FILE.unlink(missing_ok=True)
     proc = MarketValueProcessor.__new__(MarketValueProcessor)
-    proc.config_manager = SimpleNamespace(output_paths={'xl_out_filename': str(TEST_XL_FILE)})
+    proc.config_manager = SimpleNamespace(output_paths={'xl_out_filename': str(TEST_XL_FILE)})  # type: ignore[assignment]
     yield proc
     TEST_XL_FILE.unlink(missing_ok=True)
     plt.close('all')
@@ -87,7 +87,7 @@ def test_plot_x_spacing_is_proportional_to_time(processor, date_values):
 
     # If the dates were categories, x would be 0, 1, 2, ... (gaps of 1). Matplotlib date units are days.
     line_x = np.asarray(ax.convert_xunits(ax.lines[0].get_xdata()), dtype=float)
-    scatter_x = np.asarray(ax.collections[0].get_offsets()[:, 0], dtype=float)
+    scatter_x = np.asarray(ax.collections[0].get_offsets(), dtype=float)[:, 0]
     np.testing.assert_allclose(np.diff(line_x), EXPECTED_GAPS_DAYS)
     np.testing.assert_allclose(np.diff(scatter_x), EXPECTED_GAPS_DAYS)
 
@@ -114,6 +114,7 @@ def test_plot_title_shows_once_and_saves_as_svg(processor):
     fig = plt.gcf()
 
     assert fig.axes[0].get_title() == PLOT_TITLE
+    assert fig.canvas.manager is not None
     assert fig.canvas.manager.get_window_title() == ''
     assert fig.canvas.get_default_filetype() == PLOT_SAVE_FORMAT == 'svg'
 

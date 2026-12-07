@@ -2,11 +2,11 @@ import datetime as dt
 import os
 import re
 import sys
-from typing import Dict, List
+from typing import Dict, List, cast
 
 import pandas as pd
 
-from mv_custom_logger import custom_logger as logger
+from custom_logger import custom_logger as logger
 from mv_configuration_manager_class import ConfigurationManager
 from mv_utils import clean_excel_text
 
@@ -50,7 +50,7 @@ class DataLoader:
         logger.debug(f"holdings_df tail: {holdings_df.tail(10)}")
 
         # Aggregate the holdings data by Symbol and by Account Number   
-        holdings_df = holdings_df.groupby(['Symbol', 'Account Number']).sum().reset_index()
+        holdings_df = cast(pd.DataFrame, holdings_df.groupby(['Symbol', 'Account Number']).sum()).reset_index()
         logger.debug(f"holdings_df head: {holdings_df.head(10)}")
         logger.debug(f"holdings_df tail: {holdings_df.tail(10)}")
         # get a unique list of symbols
@@ -113,7 +113,7 @@ class DataLoader:
         working_df = pd.DataFrame(in_df.iloc[first_row:last_row, :])
         working_df.columns = col_row
         # keep only the columns in Cols_2_Keep
-        working_df = working_df[Cols_2_Keep].copy(deep=True)
+        working_df = cast(pd.DataFrame, working_df[Cols_2_Keep]).copy(deep=True)
         # Convert the data in the Shares column to a float
         working_df['Shares'] = working_df['Shares'].astype(float)
         # Delete the rows that represent aggregate - they are labeled as 'Detail'
@@ -130,7 +130,7 @@ class DataLoader:
         working_df = in_df.copy(deep=True)
         # find the rows where 'Detail' is in the Detail_Columns
         for col in Detail_Columns:
-            working_df = working_df[working_df[col] != 'Detail']
+            working_df = cast(pd.DataFrame, working_df[working_df[col] != 'Detail'])
         # drop the rows where 'Detail' is in the Detail_Columns
         # drop the "Tax Term" column
         working_df = working_df.drop(columns=['Tax Term'])
@@ -148,5 +148,5 @@ class DataLoader:
             logger.error(f"Unknown account numbers: {unknown_account_numbers}")
             sys.exit(1)
         # remap the Account Number to the short name
-        working_df['Account Number'] = working_df['Account Number'].map(account_map)
+        working_df['Account Number'] = cast(pd.Series, working_df['Account Number']).map(account_map)
         return working_df

@@ -8,7 +8,7 @@ import pandas as pd
 import datetime as dt
 import matplotlib.pyplot as plt
 from matplotlib.ticker import FuncFormatter
-from custom_logger import custom_logger as logger
+from custom_logger import custom_logger as logger, session_log_path, setup_logger
 import inspect
 from typing import Any, NoReturn, cast
 
@@ -20,6 +20,7 @@ UNKNOWN_CALLER = "<unknown>"  # error_exit: when the calling function cannot be 
 GIT_VERSION_UNKNOWN = "unknown"  # git_version: when git or the repository is not available
 GIT_DIR = Path(__file__).resolve().parent  # git commands run in src/ - inside the repository
 SECONDS_PER_MINUTE = 60
+START_TIME_FORMAT = "%Y-%m-%d %H:%M:%S"  # start_run_log: start time in the first line of the log
 
 def clean_text(value):
     """Strip non-printable/non-ASCII characters (e.g. Excel's non-breaking spaces, smart
@@ -95,6 +96,18 @@ def git_version() -> str:
         return GIT_VERSION_UNKNOWN
     version = f"{commit} ({branch})"
     return f"{version} + uncommitted changes" if changes else version
+
+
+def start_run_log(prog_name: str) -> dt.datetime:
+    """
+    Open the log file of this run - src/Logs/<prog_name>_<YYYY_MM_DD_HHMMSS>.log - and write the git version
+    and the start time as its first line. Return the start time.
+    The log level comes from [meta] log_level in <prog_name>.toml.
+    """
+    start_time = dt.datetime.now()
+    setup_logger(prog_name, session_log_path(prog_name, start_time))
+    logger.info(f"Git version: {git_version()} - Start time: {start_time:{START_TIME_FORMAT}}")
+    return start_time
 
 
 def print_elapsed_time(start_time: float) -> None:

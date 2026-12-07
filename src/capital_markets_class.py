@@ -335,7 +335,7 @@ class CapitalMarketsValidation():
         map_df.dropna(axis=0, inplace=True)  # drop rows that are blank
         # Create a matrix of mapping weights - Initialize to 0.
         morning_cat = list(alloc_df['BF Morningstar'].dropna())
-        map_weights = pd.DataFrame(0.0, index=morning_cat, columns=map_df['Morningstar Category'], dtype=float)
+        map_weights = pd.DataFrame(0.0, index=morning_cat, columns=pd.Index(map_df['Morningstar Category']), dtype=float)
         logger.info(f'Mapping:\n{map_df}')
         logger.info('\n----\n')
 
@@ -352,7 +352,7 @@ class CapitalMarketsValidation():
         logger.info(f'\nSum of weights by row= \n{map_weights.sum(axis=1)}')
         logger.info(f'\nSum of total weights = {map_weights.sum().sum()}')
 
-        bf_alloc = map_weights.dot(ben_df)
+        bf_alloc = cast(pd.DataFrame, map_weights.dot(ben_df))
         return bf_alloc
     
     def run(self):

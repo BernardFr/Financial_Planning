@@ -271,6 +271,8 @@ The adjustments never change income (negative cashflow values).
 
 The log file and the Excel file of a run have the same timestamp.
 
+Every main program writes the log of each run to `src/Logs/<program>_<YYYY_MM_DD_HHMMSS>.log`. `utilities.start_run_log()` creates the file and writes the git version and the start time as its first line.
+
 ## 7. Companion Programs
 
 `run_montecarlo_simulation.py` is the main program of the project. The companion programs below are also main programs.
@@ -360,7 +362,7 @@ Command-line options: `--capm <model>` runs one model. `-u <nb_cpu>` and `-c <ru
 | Capital markets | `capital_model_class.py`, `capital_markets_class.py`, `arrayrandgen_class.py`, `portfolio_reader_class.py` | Models, statistics, random RoR, portfolio files. |
 | Data preparation | `WFA_to_positions.py`, `extract_outflows_from_lifeplan.py`, `map_etf_asset_class.py`, `etf_mapping_merge.py`, `holdings_cross_corr.py`, `ticker_class.py`, `file_cache.py`, `show_cache.py` | Make the input files in `Data/`. |
 | Infrastructure | `configuration_manager_class.py`, `custom_logger.py`, `utilities.py`, `find_most_recent.py`, `excel_utilities.py`, `tick_timer_class.py`, `claude_model_manager.py` | Configuration, logging, file search, Excel format, Claude model selection. |
-| Market value | `market_value.py`, `mv_*.py` | A separate program: the market value of the portfolio for today. It has its own copies of the infrastructure modules. |
+| Market value | `market_value.py`, `mv_*.py` | A separate program: the market value of the portfolio for today. It has its own copies of some infrastructure modules (`mv_configuration_manager_class.py`, `mv_utils.py`, `mv_tick_timer_class.py`). It logs with `custom_logger`. |
 | Template | `scaffold_class.py` | The starting point for a new program. |
 
 ### Module Dependencies of the Simulation

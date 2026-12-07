@@ -2,6 +2,7 @@
 """
 Tests for custom_logger: the log level comes from [meta] log_level in <prog_name>.toml,
 the log of each run goes to its own file in Logs/, and log_blank_line writes an empty line.
+Also tests utilities.start_run_log: the first line of the log of a run has the git version and the start time.
 """
 import datetime as dt
 import logging
@@ -15,8 +16,10 @@ SRC_DIR = Path(__file__).resolve().parent.parent / "src"
 sys.path.insert(0, str(SRC_DIR))  # import the modules of src/
 
 import custom_logger  # noqa: E402
+import utilities  # noqa: E402
 
 PROGRAMS = ["run_montecarlo_simulation", "holdings_cross_corr"]
+FAKE_GIT_VERSION = "abc1234 (main)"
 
 
 @pytest.fixture
@@ -80,3 +83,18 @@ def test_program_toml_has_valid_log_level(prog_name: str) -> None:
     meta = tomllib.loads((SRC_DIR / f"{prog_name}.toml").read_text())["meta"]
 
     assert isinstance(logging.getLevelName(str(meta["log_level"]).upper()), int)
+
+
+def test_start_run_log_writes_git_version_first(clean_logger, tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "prog.toml").write_text('[meta]\nlog_level = "info"\n')
+    monkeypatch.setattr(utilities, "git_version", lambda: FAKE_GIT_VERSION)
+
+    start_time = utilities.start_run_log("prog")
+    for handler in clean_logger.handlers:
+        handler.flush()
+
+    log_path = custom_logger.session_log_path("prog", start_time)
+    assert custom_logger.log_file_path() == log_path
+    first_line = log_path.read_text().splitlines()[0]
+    assert first_line.endswith(f"Git version: {FAKE_GIT_VERSION} - Start time: "
+                               f"{start_time:{utilities.START_TIME_FORMAT}}")

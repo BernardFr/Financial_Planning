@@ -1,6 +1,6 @@
 
 import time 
-from mv_custom_logger import custom_logger as logger
+from custom_logger import custom_logger as logger
 VERBOSE = False
 
 class TimerError(Exception):

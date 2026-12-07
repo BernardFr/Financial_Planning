@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 import pandas as pd
@@ -69,7 +70,7 @@ class Ticker:
 
         s = hist[YF_PRICE_COLUMN].dropna()
         s.index = pd.DatetimeIndex(s.index).tz_localize(None).normalize().rename(DATE_COLUMN)
-        s = s[~s.index.duplicated(keep="last")].sort_index()
+        s = cast(pd.Series, s[~s.index.duplicated(keep="last")]).sort_index()
 
         df = pd.DataFrame({ADJ_CLOSE_COLUMN: s})
         df[LOG_RETURN_COLUMN] = np.log(df[ADJ_CLOSE_COLUMN] / df[ADJ_CLOSE_COLUMN].shift(1))  # daily log returns
@@ -103,7 +104,7 @@ class Ticker:
         mean_return = np.exp(mu_log) - 1
         # ddof=1 because we are estimating the sample standard deviation - i.e. we have an incomplete sample of the population
         sigma = log_ret.std(ddof=1) * np.sqrt(TRADING_DAYS_PER_YEAR)  # annualized volatility
-        years = (price.index[-1] - price.index[0]).days / DAYS_PER_YEAR
+        years = (pd.Timestamp(price.index[-1]) - pd.Timestamp(price.index[0])).days / DAYS_PER_YEAR
         annual = price.resample(YEAR_END_FREQ).last().pct_change().dropna()  # calendar-year returns
 
         return pd.Series(

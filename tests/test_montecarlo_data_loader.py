@@ -107,8 +107,11 @@ def test_each_cpu_gets_its_own_correlated_ror_table() -> None:
     for table, simulation in zip(tables, simulations):
         assert table is not None
         assert table.shape[1] == simulation.run_cnt * simulation.nb_years
+    first_table = tables[0]
+    assert first_table is not None
     for idx, table in enumerate(tables[1:], start=1):
-        assert not table.equals(tables[0]), f"CPU {idx} reuses CPU 0 RoR samples"
+        assert table is not None
+        assert not table.equals(first_table), f"CPU {idx} reuses CPU 0 RoR samples"
 
 
 if __name__ == "__main__":

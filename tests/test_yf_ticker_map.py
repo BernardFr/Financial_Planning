@@ -67,7 +67,7 @@ def test_download_uses_mapped_yahoo_ticker(tmp_path: Path, monkeypatch) -> None:
 
     monkeypatch.setattr(hcc, "find_latest_positions_file", lambda c: (tmp_path / "p.xlsx", TODAY))
     monkeypatch.setattr(Ticker, "read_positions",
-                        classmethod(lambda cls, f, col, m: [cls(s, m.get(s)) for s in ["BRK.B", "SPY"]]))
+                        classmethod(lambda cls, f, col, m: [Ticker(s, m.get(s)) for s in ["BRK.B", "SPY"]]))
     monkeypatch.setattr(Ticker, "download", fake_download)
 
     ticker_lst = hcc.load_holdings_data(cfg, today=TODAY)

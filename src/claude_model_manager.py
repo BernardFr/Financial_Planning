@@ -16,7 +16,8 @@ from pathlib import Path
 
 import anthropic
 from configuration_manager_class import ConfigurationManager
-from custom_logger import custom_logger as logger, setup_logger
+from custom_logger import custom_logger as logger
+from utilities import start_run_log
 
 DEFAULT_REFRESH_DAYS = 7
 
@@ -58,7 +59,7 @@ class ClaudeModelManager:
         if configured_model and cached_model and configured_model != cached_model:
             cache_is_fresh = False
 
-        if cache_is_fresh and (configured_model or cached_model):
+        if cache_is_fresh and checked_at is not None and (configured_model or cached_model):
             selected = configured_model or cached_model
             self.model = selected
             logger.info(
@@ -216,7 +217,7 @@ class ClaudeModelManager:
 
 
 def main(cmd_line: list[str]) -> str:
-    setup_logger(Path(cmd_line[0]).stem)  # log level from [meta] log_level in <prog>.toml
+    start_run_log(Path(cmd_line[0]).stem)  # one log file for each run, in src/Logs/
     config_manager = ConfigurationManager(cmd_line)
     model_manager = ClaudeModelManager(config_manager)
     

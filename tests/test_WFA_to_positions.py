@@ -4,7 +4,7 @@ Tests for WFAtoPositionsClass: positions are extracted from every configured sec
 """
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 import pytest
@@ -80,7 +80,7 @@ def test_no_section_found_raises() -> None:
 
 def test_missing_total_row_raises() -> None:
     raw_df = make_raw_df()
-    raw_df = raw_df[raw_df.iloc[:, 0] != "Total Stocks"].reset_index(drop=True)
+    raw_df = cast(pd.DataFrame, raw_df[raw_df.iloc[:, 0] != "Total Stocks"]).reset_index(drop=True)
     with pytest.raises(ValueError, match="'Total Stocks' not found after 'Stocks'"):
         make_converter()._extract_positions_table(raw_df)
 

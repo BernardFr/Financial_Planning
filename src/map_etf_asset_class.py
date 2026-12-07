@@ -28,14 +28,14 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List
+from typing import List, cast
 import pandas as pd
 import anthropic
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
 from configuration_manager_class import ConfigurationManager
 from find_most_recent import find_most_recent
-from custom_logger import custom_logger as logger, setup_logger
-from utilities import clean_excel_text
+from custom_logger import custom_logger as logger
+from utilities import clean_excel_text, start_run_log
 from claude_model_manager import ClaudeModelManager, ModelSelectionError
 from etf_mapping_merge import ask_keep_new_mapping, ask_reuse_existing_mappings, apply_fixed_mappings, merge_mappings, KeepNewMapping
 
@@ -166,7 +166,7 @@ class MapETFToAssetClass:
             if self.mapped_file:
                 self.df_mapped = clean_excel_text(pd.read_excel(self.mapped_file, header=0))
                 # Mapped tickers are those already present in the results file, where the 'Asset_class' column is not empty.
-                mapped_tickers = self.df_mapped[self.df_mapped["Asset_class"].notna()]["Ticker"].str.strip().tolist()
+                mapped_tickers = cast(pd.DataFrame, self.df_mapped[self.df_mapped["Asset_class"].notna()])["Ticker"].str.strip().tolist()
                 logger.info(f"Loaded mapped tickers:\n{mapped_tickers}")
                 if not reuse_existing:
                     logger.info("Refresh requested: re-classifying every ticker in the positions file")
@@ -215,13 +215,14 @@ class MapETFToAssetClass:
             logger.info(f"Duplicate tickers found in combined results: {duplicated_tickers}. Attempting to resolve duplicates ...")  
             # for each duplicated ticker, check if the Asset_class is the same for all entries with that ticker. If not, log a warning.
             for ticker in set(duplicated_tickers):
-                ticker_entries = in_df[in_df["Ticker"] == ticker].copy(deep=True)
+                ticker_entries = cast(pd.DataFrame, in_df[in_df["Ticker"] == ticker]).copy(deep=True)
                 # list unique non-empty asset classes for this ticker
-                dupe_Asset_classes = ticker_entries["Asset_class"][
-                    ticker_entries["Asset_class"].notna() & (ticker_entries["Asset_class"] != "")
-                ].unique()
+                asset_class_ser = cast(pd.Series, ticker_entries["Asset_class"])
+                dupe_Asset_classes = cast(pd.Series, asset_class_ser[
+                    asset_class_ser.notna() & (asset_class_ser != "")
+                ]).unique()
                 #  count how many entries have empty asset class for this ticker
-                empty_Asset_classes_count = ticker_entries["Asset_class"].isna().sum() + (ticker_entries["Asset_class"] == "").sum()
+                empty_Asset_classes_count = int(asset_class_ser.isna().sum() + (asset_class_ser == "").sum())
                 if len(dupe_Asset_classes) == 0:  # Use case 1
                     dupe_error_count += 1
                     fatal_dupe_error_flag = True  # This indicates a data issue that needs to be resolved manually
@@ -229,7 +230,7 @@ class MapETFToAssetClass:
                     # Assign Category UNMAPPED to these entries in the dupe_df 
                     ticker_entries.loc[:, "Asset_class"] = "UNMAPPED"
                     dupe_df = pd.concat([dupe_df, ticker_entries], ignore_index=True)
-                    out_df = out_df[out_df["Ticker"] != ticker]
+                    out_df = cast(pd.DataFrame, out_df[out_df["Ticker"] != ticker])
                     logger.error (f"Ticker {ticker} is UNMAPPED")
                 elif len(dupe_Asset_classes) > 1:  # Use case 2
                     dupe_error_count += 1  
@@ -237,26 +238,26 @@ class MapETFToAssetClass:
                     # move all the rows with this ticker to the dupe_df for reporting, and drop them from the out_df
                     ticker_entries.loc[:, "Asset_class"] = "MISMATCHED" # 
                     dupe_df = pd.concat([dupe_df, ticker_entries], ignore_index=True)
-                    out_df = out_df[out_df["Ticker"] != ticker]
+                    out_df = cast(pd.DataFrame, out_df[out_df["Ticker"] != ticker])
                     logger.error(f"Ticker {ticker} is MISMATCHED: multiple different asset classes: {dupe_Asset_classes}")
                 elif len(dupe_Asset_classes) == 1:  # Use case 3  - Not fatal
                     if empty_Asset_classes_count > 0:
                         dupe_error_count += 1  
                         # move the rows with empty asset class for this ticker to the dupe_df for reporting, and drop them from the out_df
-                        empty_entries = ticker_entries[ticker_entries["Asset_class"].isna() | (ticker_entries["Asset_class"] == "")].copy(deep=True)
+                        empty_entries = cast(pd.DataFrame, ticker_entries[ticker_entries["Asset_class"].isna() | (ticker_entries["Asset_class"] == "")]).copy(deep=True)
                         empty_entries.loc[:, "Asset_class"] = "EMPTY" 
                         dupe_df = pd.concat([dupe_df, empty_entries], ignore_index=True)
-                        out_df = out_df[~((out_df["Ticker"] == ticker) & (out_df["Asset_class"].isna() | (out_df["Asset_class"] == "")))]
+                        out_df = cast(pd.DataFrame, out_df[~((out_df["Ticker"] == ticker) & (out_df["Asset_class"].isna() | (out_df["Asset_class"] == "")))])
                         logger.warning(f"Ticker {ticker} has {empty_Asset_classes_count} entries with empty asset class that will be dropped.")
                     # also move the non-empty duplicate entries to the dupe_df for reporting, and mark them as EXTRA, then drop them from the out_df
                     # Keep the last entry in out_df, and mark the rest as EXTRA in the dupe_df
-                    non_empty_entries = ticker_entries[ticker_entries["Asset_class"].notna() & (ticker_entries["Asset_class"] != "")].copy(deep=True)
+                    non_empty_entries = cast(pd.DataFrame, ticker_entries[ticker_entries["Asset_class"].notna() & (ticker_entries["Asset_class"] != "")]).copy(deep=True)
                     if len(non_empty_entries) > 1:
                         dupe_error_count += 1
                         extra_entries = non_empty_entries.iloc[:-1].copy()
                         extra_entries.loc[:, "Asset_class"] = "EXTRA"
                         dupe_df = pd.concat([dupe_df, extra_entries], ignore_index=True)
-                        out_df = out_df[~((out_df["Ticker"] == ticker) & (out_df.index.isin(extra_entries.index)))]
+                        out_df = cast(pd.DataFrame, out_df[~((out_df["Ticker"] == ticker) & (out_df.index.isin(extra_entries.index)))])
                         logger.warning(f"Ticker {ticker} has {len(extra_entries)} duplicate entries with the same asset class that will be dropped.")
 
         return out_df, dupe_df, dupe_error_count, fatal_dupe_error_flag
@@ -297,7 +298,7 @@ class MapETFToAssetClass:
                 missing_cols = set(self.df_mapped.columns) - set(new_results_df.columns)
                 for col in missing_cols:
                     new_results_df[col] = ""  # Add missing columns with empty values
-                new_results_df = new_results_df[self.df_mapped.columns]  # Reorder columns to match existing file
+                new_results_df = cast(pd.DataFrame, new_results_df[self.df_mapped.columns])  # Reorder columns to match existing file
                 new_results_df = merge_mappings(self.df_mapped, new_results_df, keep_new)
 
         new_results_df = apply_fixed_mappings(new_results_df, self.fixed_mappings)
@@ -314,10 +315,10 @@ class MapETFToAssetClass:
 
         if fatal_error_flag > 0:
             logger.error(f"{dupe_error_count} Mismatched - or unmatched - tickers found in results: fix the map_etf_Asset_class MANUALLY and re-run this script")
-            tmp = duplicates_df[duplicates_df["Asset_class"] == "MISMATCHED"]
+            tmp = cast(pd.DataFrame, duplicates_df[duplicates_df["Asset_class"] == "MISMATCHED"])
             if len(tmp) > 0:
                 logger.error(f"Mismatched tickers and their asset classes:\n{tmp[['Ticker', 'Asset_class']]}")
-            tmp = duplicates_df[duplicates_df["Asset_class"] == "UNMAPPED"]
+            tmp = cast(pd.DataFrame, duplicates_df[duplicates_df["Asset_class"] == "UNMAPPED"])
             if len(tmp) > 0:
                 # just print each ticker once
                 tmp = tmp.drop_duplicates(subset=["Ticker"])
@@ -819,7 +820,7 @@ def map_positions_to_Asset_classes(positions_file: str, etf_Asset_class_map_file
         logger.info(f"Asset class distribution in merged data:\n{merged_df['Asset_class'].value_counts(dropna=False)}")
 
         # Aggregate market values by asset class
-        agg_df = merged_df.groupby("Asset_class")["Market Value"].sum().reset_index()
+        agg_df = cast(pd.Series, merged_df.groupby("Asset_class")["Market Value"].sum()).reset_index()
 
         # Save to output file
         # Saved next to the ETF map of the model - where the Monte Carlo simulation reads it
@@ -851,6 +852,7 @@ def map_capital_model(config_manager: ConfigurationManager, mapping_model: Mappi
     claude_classifier = ClaudeClassifier(config_manager, mapping_model)
 
     # 1. Get tickers to classify (either from CLI or from positions file)
+    date_str = ""  # date of the positions file - not used for CLI tickers
     if cli_ticker_lst is not None:
         tickers_to_map = [t.upper() for t in cli_ticker_lst]
         logger.info(f"Classifying {len(tickers_to_map)} tickers from command line: {', '.join(tickers_to_map)}")
@@ -891,7 +893,7 @@ def map_capital_model(config_manager: ConfigurationManager, mapping_model: Mappi
 
 
 def main(cmd_line: list[str]) -> None:
-    setup_logger(Path(cmd_line[0]).stem)  # log level from [meta] log_level in <prog>.toml
+    start_run_log(Path(cmd_line[0]).stem)  # one log file for each run, in src/Logs/
     parser = argparse.ArgumentParser(description="Map ETFs to the asset classes of each capital markets model.")
     parser.add_argument("--tickers", nargs="+", help="Override ticker list from config")
     parser.add_argument("--capm", help="Map one capital markets model only, e.g. morningstar or jpm")

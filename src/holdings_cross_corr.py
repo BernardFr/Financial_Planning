@@ -18,11 +18,13 @@ import tomllib
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
+from typing import cast
 
 import pandas as pd
 import numpy as np
 
-from custom_logger import custom_logger as logger, setup_logger
+from custom_logger import custom_logger as logger
+from utilities import start_run_log
 from file_cache import FileCache
 from ticker_class import Ticker, ADJ_CLOSE_COLUMN, TRADING_DAYS_PER_YEAR
 
@@ -170,17 +172,16 @@ def compute_cross_corr(ticker_lst: list[Ticker]) -> pd.DataFrame:
         for ticker in ticker_lst
         if ticker.history is not None
     })
-    logr = prices.apply(np.log).diff()        # daily log returns: log(p_t) - log(p_t-1)
+    logr = cast(pd.DataFrame, prices.apply(np.log)).diff()        # daily log returns: log(p_t) - log(p_t-1)
 
     common = logr.dropna(how="any")          # only dates where every stock traded
     cross_corr_df = common.corr(method="pearson")
-    cov    = common.cov() * TRADING_DAYS_PER_YEAR              # annualized covariance, if you need it
     return cross_corr_df
 
 
 def main() -> int:
     script_path = Path(__file__).resolve()
-    setup_logger(script_path.stem)
+    start_run_log(script_path.stem)  # one log file for each run, in src/Logs/
     cfg = Config.load(script_path)
     try:
         ticker_lst = load_holdings_data(cfg)

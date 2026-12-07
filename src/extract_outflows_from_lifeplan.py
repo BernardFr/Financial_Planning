@@ -15,7 +15,8 @@ import pdfplumber as _pdfplumber  # type: ignore[import-not-found]
 pdfplumber: Any = _pdfplumber
 
 from configuration_manager_class import ConfigurationManager
-from custom_logger import custom_logger as logger, setup_logger
+from custom_logger import custom_logger as logger
+from utilities import start_run_log
 
 
 class ExtractorClass:
@@ -33,8 +34,9 @@ class ExtractorClass:
         self.table_header: str = str(self.config["table_header"])
         self.table_row_name: str = str(self.config["table_row_name"])
 
-        self.input_directory: Path = Path(self.config["input_directory"]).expanduser().resolve()
-        self.output_directory: Path = Path(self.config["output_directory"]).expanduser().resolve()
+        # A relative path starts at the folder of the .toml file (src/) - not at the current folder
+        self.input_directory: Path = ConfigurationManager.resolve_path(Path(self.config["input_directory"]).expanduser())
+        self.output_directory: Path = ConfigurationManager.resolve_path(Path(self.config["output_directory"]).expanduser())
         self.output_file_prefix: str = str(self.config["output_file_prefix"])
         return None
 
@@ -143,7 +145,7 @@ class ExtractorClass:
 
 
 def main(cmd_line: list[str]) -> None:
-    setup_logger(Path(cmd_line[0]).stem)  # log level from [meta] log_level in <prog>.toml
+    start_run_log(Path(cmd_line[0]).stem)  # one log file for each run, in src/Logs/
     config_manager: ConfigurationManager = ConfigurationManager(cmd_line)
     extractor: ExtractorClass = ExtractorClass(config_manager)
     extractor.run()

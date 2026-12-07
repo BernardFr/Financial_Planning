@@ -20,7 +20,7 @@ import datetime as dt
 import sys
 import traceback
 from pathlib import Path
-from typing import List
+from typing import List, cast
 
 import matplotlib.pyplot as plt
 from matplotlib.ticker import PercentFormatter
@@ -29,7 +29,8 @@ import pandas as pd
 import yfinance as yf
 
 from mv_configuration_manager_class import ConfigurationManager
-from mv_custom_logger import custom_logger as logger, setup_logger
+from custom_logger import custom_logger as logger
+from utilities import start_run_log
 from mv_data_loader_class import DataLoader
 from mv_utils import clean_excel_text, get_prog_name, to_dollar_str
 
@@ -92,14 +93,14 @@ class MarketValueProcessor:
         cumul_df, symbol_lst, cash_amount = self.data_loader.load_all_transaction_data()
 
         # Compute the market value of each symbol, then add a row for cash
-        cumul_df['Price'] = cumul_df['Symbol'].map(self._get_price_dict(symbol_lst))
+        cumul_df['Price'] = cast(pd.Series, cumul_df['Symbol']).map(self._get_price_dict(symbol_lst))
         cumul_df['Sub_Total'] = cumul_df['Price'] * cumul_df['Shares']
         if DEBUG_FLAG:
             logger.info(f"cumul_df:\n{cumul_df.head()}")
         cash_row = pd.DataFrame([{'Symbol': CASH_SYMBOL, 'Sub_Total': cash_amount}])
         cumul_df = pd.concat([cumul_df, cash_row], ignore_index=True)
 
-        today_market_value = cumul_df['Sub_Total'].sum()
+        today_market_value = float(cast(pd.Series, cumul_df['Sub_Total']).sum())
         market_value_df = self._save_results(cumul_df)
         self._log_summary(market_value_df, today_market_value)
 
@@ -145,11 +146,11 @@ class MarketValueProcessor:
     @staticmethod
     def _log_summary(market_value_df: pd.DataFrame, today_market_value: float) -> None:
         """Log the market value history, and compare today's value with the historical min and max."""
-        display_df = market_value_df[[DATE_COL, MARKET_VALUE_COL]].copy()
+        display_df = cast(pd.DataFrame, market_value_df[[DATE_COL, MARKET_VALUE_COL]]).copy()
         display_df[MARKET_VALUE_COL] = display_df[MARKET_VALUE_COL].map(to_dollar_str)
         logger.info(f"Market Values:\n{display_df}")
 
-        value_series = market_value_df[MARKET_VALUE_COL]
+        value_series = cast(pd.Series, market_value_df[MARKET_VALUE_COL])
         min_idx = value_series.idxmin()
         min_market_value = float(value_series.min())
         min_date = market_value_df.at[min_idx, DATE_COL]
@@ -211,7 +212,7 @@ class MarketValueProcessor:
 
 def main(cmd_line: List[str]) -> None:
     """Run the market value computation, log the run time, and exit with a status code."""
-    setup_logger(Path(__file__).stem)
+    start_run_log(Path(__file__).stem)  # one log file for each run, in src/Logs/
     processor = MarketValueProcessor(cmd_line)
     exit_code = 0
     start_time = dt.datetime.now()

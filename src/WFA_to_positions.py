@@ -12,8 +12,8 @@ import pandas as pd
 
 from configuration_manager_class import ConfigurationManager
 from find_most_recent import find_most_recent
-from custom_logger import custom_logger as logger, setup_logger
-from utilities import clean_excel_text
+from custom_logger import custom_logger as logger
+from utilities import clean_excel_text, start_run_log
 
 
 def dollar_str(x: float) -> str:
@@ -30,7 +30,7 @@ def _to_numeric(series: pd.Series) -> pd.Series:
         cleaned = series.astype("string").str.replace(r"[\$,]", "", regex=True)
     else:
         cleaned = series
-    return pd.to_numeric(cleaned, errors="coerce")
+    return cast(pd.Series, pd.to_numeric(cleaned, errors="coerce"))
 
 
 class WFAtoPositionsClass:
@@ -83,11 +83,11 @@ class WFAtoPositionsClass:
 
     def _find_total_portfolio_row(self, raw_df: pd.DataFrame) -> float:
         normalized = raw_df.map(lambda value: "" if pd.isna(value) else str(value).strip())
-        total_portfolio_rows = normalized.apply(lambda row: row.eq(self.total_portfolio_label).any(), axis=1)
+        total_portfolio_rows = cast(pd.Series, normalized.apply(lambda row: row.eq(self.total_portfolio_label).any(), axis=1))
         if not total_portfolio_rows.any():
             raise ValueError(f"Row labeled {self.total_portfolio_label!r} not found.")
 
-        total_portfolio_idx: int = int(total_portfolio_rows[total_portfolio_rows].index[0])
+        total_portfolio_idx: int = int(cast(pd.Series, total_portfolio_rows[total_portfolio_rows]).index[0])
         market_value_row = cast(pd.Series, normalized.iloc[total_portfolio_idx + 1])
         if not market_value_row.astype(str).eq("Market Value").any():
             raise ValueError("Row labeled 'Market Value' not found.")
@@ -110,20 +110,20 @@ class WFAtoPositionsClass:
         if not section_df_list:
             raise ValueError(f"None of the position sections were found: {list(self.positions_sections)}")
         positions = pd.concat(section_df_list, ignore_index=True)
-        return positions.groupby("Ticker", as_index=False).sum()
+        return cast(pd.DataFrame, positions.groupby("Ticker", as_index=False).sum())
 
     def _extract_section(self, raw_df: pd.DataFrame, normalized: pd.DataFrame, section_label: str, total_label: str) -> pd.DataFrame | None:
         """Positions (Ticker, Shares, Market Value) between the section_label row and its total_label row - None if no such section"""
-        section_rows = normalized.apply(lambda row: row.eq(section_label).any(), axis=1)
+        section_rows = cast(pd.Series, normalized.apply(lambda row: row.eq(section_label).any(), axis=1))
         if not section_rows.any():
             return None
 
-        section_idx: int = int(section_rows[section_rows].index[0])
+        section_idx: int = int(cast(pd.Series, section_rows[section_rows]).index[0])
         header_idx: int = section_idx + 1
         header = list(raw_df.iloc[header_idx].tolist())
 
-        total_rows = normalized.apply(lambda row: row.eq(total_label).any(), axis=1)
-        total_rows = total_rows[total_rows & (total_rows.index > section_idx)]
+        total_rows = cast(pd.Series, normalized.apply(lambda row: row.eq(total_label).any(), axis=1))
+        total_rows = cast(pd.Series, total_rows[total_rows & (total_rows.index > section_idx)])
         if total_rows.empty:
             raise ValueError(f"Row labeled {total_label!r} not found after {section_label!r}.")
 
@@ -220,7 +220,7 @@ class WFAtoPositionsClass:
 
 
 def main(cmd_line: list[str]) -> None:
-    setup_logger(Path(cmd_line[0]).stem)  # log level from [meta] log_level in <prog>.toml
+    start_run_log(Path(cmd_line[0]).stem)  # one log file for each run, in src/Logs/
     config_manager = ConfigurationManager(cmd_line)
     positions = WFAtoPositionsClass(config_manager)
     positions.run()

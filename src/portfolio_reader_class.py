@@ -50,8 +50,8 @@ class TickerPortfolioReader(PortfolioReader):
         ticker_ser = positions_df[self.ticker_column].astype(str).str.strip().str.upper()
         holdings_ser = pd.Series(positions_df[self.value_column].to_numpy(dtype=float),
                                  index=pd.Index(ticker_ser, name=self.ticker_column), name=self.value_column)
-        holdings_ser = holdings_ser[positions_df[self.ticker_column].notna().to_numpy()
-                                    & (holdings_ser.index != TOTAL_ROW_LABEL)]
+        holdings_ser = cast(pd.Series, holdings_ser[positions_df[self.ticker_column].notna().to_numpy()
+                                                    & (holdings_ser.index != TOTAL_ROW_LABEL)])
         if holdings_ser.index.has_duplicates:
             duplicate_lst = sorted(set(holdings_ser.index[holdings_ser.index.duplicated()]))
             error_exit(f"Duplicate tickers in {portfolio_file}: {duplicate_lst}")
