@@ -6,7 +6,6 @@ seed = 42
 max_iter = 50
 
 [RunMontecarloSimulation]
-multi_cpu_threshold = 100  # Use multiple cpus if the run_cnt is above (>=) this threshold
 delta_multiplier = 0.025 # +/- 2.5% - step of the assets or cashflow multiplier
 # What to adjust to reach the target confidence level - one or more of:
 #   "assets": the starting portfolio
@@ -39,15 +38,8 @@ clip_flag = true
 
 [MontecarloSimulation]
 # run_cnt, nb_cpu, seed and cross_correlated_rvs_flag are set in [default] - shared by all classes
-target_end_funds = 5e5
-target_success_rate = 80
-re_alloc_error = 1e-6
-Funds_step = 1e5
-Discreet_step = 0.01
-Success_threshold = 1.0
 mgt_fee =  7e-3
 rebalance_flag = true
-default_inflation_rate = 2.5e-2  # 2.5 %
 
 [MontecarloSimulationDataLoader]
 # Relative paths start at the folder of this file (src/)

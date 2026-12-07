@@ -265,12 +265,6 @@ class MontecarloSimulation:
         """
         self.config_manager = config_manager
         self.config = self.config_manager.get_class_config(self.__class__.__name__)
-        self.target_end_funds = self.config['target_end_funds']
-        self.target_success_rate = self.config['target_success_rate']
-        self.re_alloc_error = self.config['re_alloc_error']
-        self.Funds_step = self.config['Funds_step']
-        self.Discreet_step = self.config['Discreet_step']
-        self.Success_threshold = self.config['Success_threshold']
         self.mgt_fee = self.config['mgt_fee']
         self.rebalance_flag = self.config['rebalance_flag']
         self.cpu_idx = cpu_idx

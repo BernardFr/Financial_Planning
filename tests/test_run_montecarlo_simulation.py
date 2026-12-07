@@ -181,6 +181,45 @@ def test_negative_assets_multiplier_stops_as_unreachable() -> None:
     assert new_multiplier == last_run_multiplier
 
 
+def test_sign_change_keeps_previous_run_when_below_target() -> None:
+    runner = make_runner(1, False)
+    try:
+        runner.busted_years_dict = {}
+        runner.busted_cnt = CONFIDENCE_ABOVE_TARGET_BUSTED_CNT  # 100%: above the target
+        first_multiplier = runner.multiplier
+        keep_running, new_multiplier, _ = runner.analyze_results()
+        assert keep_running
+        runner.reinitialize_data(new_multiplier)
+        runner.busted_cnt = runner.run_cnt  # 0%: below the target - the target is between the two runs
+        keep_running, _, _ = runner.analyze_results()
+    finally:
+        runner.close()
+
+    assert not keep_running
+    assert runner.status == STATUS_TARGET_REACHED
+    assert runner.result_multiplier == first_multiplier
+    assert runner.result_confidence_level == pytest.approx(100.0)
+
+
+def test_sign_change_keeps_last_run_when_above_target() -> None:
+    runner = make_runner(1, False)
+    try:
+        runner.busted_years_dict = {}
+        runner.busted_cnt = runner.run_cnt  # 0%: below the target
+        keep_running, new_multiplier, _ = runner.analyze_results()
+        assert keep_running
+        runner.reinitialize_data(new_multiplier)
+        runner.busted_cnt = CONFIDENCE_ABOVE_TARGET_BUSTED_CNT  # 100%: above the target
+        keep_running, _, _ = runner.analyze_results()
+    finally:
+        runner.close()
+
+    assert not keep_running
+    assert runner.status == STATUS_TARGET_REACHED
+    assert runner.result_multiplier == new_multiplier
+    assert runner.result_confidence_level == pytest.approx(100.0)
+
+
 def test_evaluate_returns_confidence_level_and_counts_runs() -> None:
     runner = make_runner(1, False, CASHFLOW_ADJUSTMENT)
     try:

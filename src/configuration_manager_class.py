@@ -83,9 +83,9 @@ class ConfigurationManager:
         # Check if any of the parameters are overridden by command-line flags
         cmd_line_param: dict[str, Any] = {}
         # Handle command line options
-        Usage = f"{prog_name} -p plot_flag -u nb_cpu -c run_count -o {'s','d'} --capm model\n"
+        Usage = f"{prog_name} -u nb_cpu -c run_count --capm model\n"
         try:
-            opts, args = getopt.getopt(cmd_line, "hpc:u:c:o:", LONG_OPTIONS)
+            opts, args = getopt.getopt(cmd_line, "hu:c:", LONG_OPTIONS)
         except getopt.GetoptError as err:
             # print help information and exit:
             print(err)  # will print something like "option -a not recognized"
@@ -95,23 +95,12 @@ class ConfigurationManager:
         for opt, arg in opts:
             if opt == "-h":
                 assert False, Usage
-            elif opt in "-p":  # show plots on display
-                cmd_line_param['plot_flag'] = True
-            elif opt in "-u":  # number of processes
+            elif opt == "-u":  # number of processes
                 cmd_line_param['nb_cpu'] = int(arg)
-            elif opt in "-c":  # set number of runs
+            elif opt == "-c":  # set number of runs
                 cmd_line_param['run_cnt'] = int(arg)
             elif opt == "--capm":  # run one capital markets model only
                 cmd_line_param['capm'] = arg
-            elif opt in "-o":
-                if arg not in ['s', 'd']:
-                    assert False, Usage
-                elif arg == 's':  # adjusting start_funds
-                    cmd_line_param['opt_type'] = "start_funds"
-                elif arg == 'd':  # adjust discretionary income
-                    cmd_line_param['opt_type'] = 'discretionary'
-                else:
-                    assert False, Usage
             else:
                 print(Usage)
                 print(__doc__)

@@ -38,7 +38,6 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
 from custom_logger import (LOG_FILE_TIMESTAMP_FORMAT, custom_logger as logger, log_blank_line, log_file_path,
                            session_log_path, setup_logger)
 from excel_utilities import format_worksheet
@@ -51,9 +50,6 @@ from simulation_worker_class import SimulationWorker
 from utilities import error_exit, git_version, print_elapsed_time
 from collections import Counter
 
-DEBUG = False
-# Configuration
-plt.style.use('seaborn-v0_8-deep')
 SUMMARY_COLUMNS = {'model': 'Model', 'adjustment': 'Adjustment', 'nb_iter': 'Iterations',
                    'initial_confidence_level': 'Initial Confidence %', 'multiplier': 'Multiplier',
                    'adjusted_value': 'Adjusted Value', 'final_confidence_level': 'Final Confidence %',
@@ -73,7 +69,6 @@ STATUS_TARGET_REACHED = "Target reached"
 STATUS_UNREACHABLE = "Unreachable"
 STATUS_MAX_ITER = "Max iterations"
 MULTIPLIER_DECIMALS = 6  # round the multiplier steps - so 0.8 + 8 * 0.025 is exactly 1.0
-max_iter_to_print_param = 1e4  # Save iteration results if nb_iter_param smaller than this
 pd.options.display.float_format = '{:,.2f}'.format  # Display 2 decimal places and commas for floats
 
 @dataclass
@@ -133,23 +128,23 @@ class RunMontecarloSimulation:
     Loads the data and starts the worker processes once - start_adjustment() selects the adjustment to run
     """
     def __init__(self, config_manager: ConfigurationManager, capital_model: CapitalModel) -> None:
-        self.goals_df = pd.DataFrame()
         self.capital_model = capital_model
         self.adjustment = Adjustment(AdjustmentMode.ASSETS)
         self.data_loader = MontecarloSimulationDataLoader(config_manager, capital_model)
         self.config_manager = config_manager
         self.config = self.config_manager.get_class_config(self.__class__.__name__)
-        self.done_flag = False
         self.cross_correlated_rvs_flag = self.config['cross_correlated_rvs_flag']
-        print(f"config: {self.config_manager.config}")
-        self.multi_cpu_threshold = self.config['multi_cpu_threshold']
         self.run_cnt = self.config['run_cnt']
         self.nb_cpu = self.config['nb_cpu']
         self.multiplier = 1.0
         self.delta_multiplier = self.config['delta_multiplier']
         self.target_confidence_level = self.config['target_confidence_level'] 
         self.confidence_level_tolerance = self.config['confidence_level_tolerance']
+        self.prev_delta_confidence_level = 0.0  # distance from the target of the previous run - 0.0: no previous run
+        self.prev_multiplier = 1.0
         self.prev_confidence_level = 0.0
+        self.result_multiplier = 1.0  # the run that analyze_results() keeps as the result
+        self.result_confidence_level = 0.0
         self.status = STATUS_MAX_ITER  # analyze_results() changes it when the iterations stop before max_iter
         self.nb_iter = 0  # number of runs - incremented by evaluate()
         self.iteration = 0  # number of runs of the current adjustment - all modes
@@ -174,7 +169,11 @@ class RunMontecarloSimulation:
         """Select the adjustment of the next runs and reset the iteration state - multiplier 1.0"""
         self.adjustment = adjustment
         self.multiplier = 1.0
+        self.prev_delta_confidence_level = 0.0  # distance from the target of the previous run - 0.0: no previous run
+        self.prev_multiplier = 1.0
         self.prev_confidence_level = 0.0
+        self.result_multiplier = 1.0  # the run that analyze_results() keeps as the result
+        self.result_confidence_level = 0.0
         self.status = STATUS_MAX_ITER
         self.nb_iter = 0
         self.iteration = 0
@@ -248,19 +247,24 @@ class RunMontecarloSimulation:
         """Analyze the results of the Montecarlo simulation and adjust the assets multiplier"""
         self._update_confidence_level()
         self.display_results()
+        self.result_multiplier, self.result_confidence_level = self.multiplier, self.confidence_level
 
         delta_confidence_level = self.confidence_level - self.target_confidence_level
         if abs(delta_confidence_level) <= self.confidence_level_tolerance:
             keep_running = False
             self.status = STATUS_TARGET_REACHED
-        elif self.prev_confidence_level * self.confidence_level < 0: # Sign of confidence level has changed - and is not zero (first iteration)
+        elif self.prev_delta_confidence_level * delta_confidence_level < 0:
+            # The target is between this run and the previous run: keep the run that meets the target
             keep_running = False
             self.status = STATUS_TARGET_REACHED
+            if delta_confidence_level < 0:
+                self.result_multiplier, self.result_confidence_level = self.prev_multiplier, self.prev_confidence_level
         else:
             keep_running = True
 
         if keep_running:
-            self.prev_confidence_level = self.confidence_level
+            self.prev_delta_confidence_level = delta_confidence_level
+            self.prev_multiplier, self.prev_confidence_level = self.multiplier, self.confidence_level
             # Delta positive -> reduce assets multiplier
             new_multiplier = self.multiplier - np.sign(delta_confidence_level) * self.delta_multiplier
             if new_multiplier < 0.0:
@@ -290,11 +294,8 @@ def run_assets_adjustment(simulation_runner: RunMontecarloSimulation) -> ModelRe
     nb_iter = 0
     keep_running = True
     initial_confidence_level = 0.0 # Confidence level for portfolio 'as is' - multiplier is 1.0
-    confidence_level = 0.0
-    run_multiplier = simulation_runner.multiplier  # multiplier of the last run
     while keep_running:
         logger.info(f"Starting iteration {nb_iter + 1}")
-        run_multiplier = simulation_runner.multiplier
         simulation_runner.run()
         keep_running, multiplier, confidence_level = simulation_runner.analyze_results()
         if nb_iter == 0:
@@ -302,17 +303,22 @@ def run_assets_adjustment(simulation_runner: RunMontecarloSimulation) -> ModelRe
         nb_iter += 1
         if nb_iter >= simulation_runner.config['max_iter']:
             keep_running = False
-        simulation_runner.reinitialize_data(multiplier)
+        if keep_running:
+            simulation_runner.reinitialize_data(multiplier)
 
-    print("") # Print a blank line for readability before logging final results
+    # The result is the run that analyze_results() keeps - not always the last run
+    result_multiplier = simulation_runner.result_multiplier
+    result_confidence_level = simulation_runner.result_confidence_level
+    adjusted_value = simulation_runner.adjusted_value(result_multiplier)
+    log_blank_line()
     logger.info(f"{capital_model.name} - {adjustment}: done after {nb_iter} iterations")
     logger.info(f"Initial confidence level (multiplier: 1.0): {initial_confidence_level:.2f}%")
-    logger.info(f"Final results:")
-    simulation_runner.display_results()
+    logger.info(f"Final results: {adjustment} multiplier: {result_multiplier:.3f} -- {adjustment.value_label()}: "
+                f"${adjusted_value:,.0f} - Confidence Level: {result_confidence_level:.2f}%")
     return ModelResult(model=capital_model.name, adjustment=str(adjustment), nb_iter=nb_iter,
-                       initial_confidence_level=initial_confidence_level, multiplier=run_multiplier,
-                       adjusted_value=simulation_runner.adjusted_value(run_multiplier),
-                       final_confidence_level=confidence_level, status=simulation_runner.status)
+                       initial_confidence_level=initial_confidence_level, multiplier=result_multiplier,
+                       adjusted_value=adjusted_value, final_confidence_level=result_confidence_level,
+                       status=simulation_runner.status)
 
 
 class CashflowAdjuster:

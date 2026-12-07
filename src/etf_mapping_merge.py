@@ -1,6 +1,6 @@
 #!/Users/bfraenkel/Documents/Code/Financial_Plan/.venv/bin/python3
 """
-Shared logic for the ETF -> asset class mappers (map_etf_asset_class.py and map_etf_asset_class_jpm.py):
+Shared logic for the ETF -> asset class mapper (map_etf_asset_class.py - one pass per capital markets model):
 - ask whether to re-use the existing mappings or refresh them all
 - merge new classifications into the existing mappings, asking which to keep when they differ
 - apply fixed mappings from the configuration (e.g. individual stocks such as BRK.B, which are not ETFs)
