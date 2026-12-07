@@ -11,6 +11,7 @@ The capital markets model (capital_model_class.py) sets the portfolio file and t
 
 """
 
+from enum import StrEnum
 from typing import cast
 import numpy as np
 import pandas as pd
@@ -34,6 +35,24 @@ ASSET_CLASSES = {'Stocks': 800000,
 INITIAL_HOLDINGS = pd.DataFrame({'Market Value': ASSET_CLASSES})
 # CASHFLOW_SERIES = pd.Series(index=range(67, 102), data=[50000] * 35, name="Cashflows")
 ROUNDING_ERROR = 1e-3
+
+
+class AdjustmentMode(StrEnum):
+    """What the multiplier of a simulation scales"""
+    ASSETS = "assets"  # the starting portfolio value
+    CASHFLOW = "cashflow"  # the withdrawals of the first cashflow_adjust_years years
+
+
+def adjust_withdrawals(cashflow_df: pd.DataFrame, multiplier: float, nb_years: int) -> pd.DataFrame:
+    """
+    Return a copy of cashflow_df where the withdrawals of the first nb_years years are multiplied by multiplier
+    Withdrawals are positive values. Income (negative values) does not change.
+    """
+    adjusted_df = cashflow_df.astype(float)
+    first_years_ser = adjusted_df.iloc[:nb_years, 0]
+    adjusted_df.iloc[:nb_years, 0] = first_years_ser.where(first_years_ser <= 0.0, first_years_ser * multiplier)
+    return adjusted_df
+
 
 class MontecarloSimulationDataLoader:
     """
@@ -196,8 +215,11 @@ class MontecarloSimulation:
     """
 
 
-    def __init__(self, config_manager: ConfigurationManager, mc_data_loader: MontecarloSimulationDataLoader, cpu_idx: int) -> None:
+    def __init__(self, config_manager: ConfigurationManager, mc_data_loader: MontecarloSimulationDataLoader, cpu_idx: int,
+                 adjustment_mode: AdjustmentMode = AdjustmentMode.ASSETS, cashflow_adjust_years: int = 0) -> None:
         """
+        adjustment_mode selects what the multiplier scales: the starting portfolio or the withdrawals of the first
+        cashflow_adjust_years years
         Loads initial holdings - from which we compute the target asset allocation and the starting funds
         Loads the yearly cashflows by age
         Loads a DF of rates of return for each asset class for each year
@@ -214,6 +236,8 @@ class MontecarloSimulation:
         self.mgt_fee = self.config['mgt_fee']
         self.rebalance_flag = self.config['rebalance_flag']
         self.cpu_idx = cpu_idx
+        self.adjustment_mode = adjustment_mode
+        self.cashflow_adjust_years = cashflow_adjust_years
 
         
         # Load the data from the data loader
@@ -223,7 +247,8 @@ class MontecarloSimulation:
         self.cross_correlated_rvs_flag = mc_data_loader.cross_correlated_rvs_flag
         self.seed = mc_data_loader.seed
 
-        self.cashflow_df = mc_data_loader.cashflow_df
+        self.initial_cashflow_df = mc_data_loader.cashflow_df
+        self.cashflow_df = self.initial_cashflow_df
         self.initial_holdings_ser = mc_data_loader.initial_holdings_ser
         self.holdings_ser = self.initial_holdings_ser.copy(deep=True)  # Used when we iterate over starting funds values
         self.initial_pfolio_value = self.initial_holdings_ser.sum()
@@ -243,20 +268,27 @@ class MontecarloSimulation:
             self.initial_ror_gen_list_list =  mc_data_loader.ror_gen_list_list
 
         # Initialize the data for the simulation
-        self.assets_multiplier = 1.0
+        self.multiplier = 1.0
         self.initialize_data()
         return None
 
     def initialize_data(self) -> None:
         """Reinitialize the data for a new simulation run
         """
-        # Scale the initial asset classes by the assets_multiplier
+        # Scale the initial asset classes or the first years of withdrawals by the multiplier
         self.busted_years = []
         self.busted_cnt = 0
-        self.holdings_ser = self.initial_holdings_ser.mul(self.assets_multiplier, axis=0).copy(deep=True)
-        logger.debug(f"multiplier = {self.assets_multiplier:.2f} - portfolio value after reinitialization: {self.holdings_ser.sum():,.0f}")
-        assert abs(self.holdings_ser.sum() - self.initial_pfolio_value * self.assets_multiplier) < ROUNDING_ERROR, \
-            f"Holdings sum does not match initial portfolio value: {self.holdings_ser.sum():,.2f} != {self.initial_pfolio_value * self.assets_multiplier:,.2f}"
+        self.holdings_ser = self.initial_holdings_ser.copy(deep=True)
+        self.cashflow_df = self.initial_cashflow_df
+        match self.adjustment_mode:
+            case AdjustmentMode.ASSETS:
+                self.holdings_ser = self.holdings_ser.mul(self.multiplier, axis=0)
+                logger.debug(f"multiplier = {self.multiplier:.2f} - portfolio value after reinitialization: {self.holdings_ser.sum():,.0f}")
+                assert abs(self.holdings_ser.sum() - self.initial_pfolio_value * self.multiplier) < ROUNDING_ERROR, \
+                    f"Holdings sum does not match initial portfolio value: {self.holdings_ser.sum():,.2f} != {self.initial_pfolio_value * self.multiplier:,.2f}"
+            case AdjustmentMode.CASHFLOW:
+                self.cashflow_df = adjust_withdrawals(self.initial_cashflow_df, self.multiplier, self.cashflow_adjust_years)
+                logger.debug(f"multiplier = {self.multiplier:.2f} - withdrawals of the first {self.cashflow_adjust_years} years adjusted")
         self.final_result_df = pd.DataFrame(index=self.holdings_ser.index, columns=range(self.run_cnt))
 
         if self.cross_correlated_rvs_flag:

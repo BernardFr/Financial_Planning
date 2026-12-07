@@ -1,7 +1,8 @@
 #!/usr/local/bin/python3
 """
 Tests for RunMontecarloSimulation: every iteration starts from the same random-number state (common random numbers),
-for single- and multi-CPU runs - so repeating an iteration with the same assets_multiplier gives identical results
+for single- and multi-CPU runs and for each adjustment - so repeating an iteration with the same multiplier gives
+identical results. Also tests the list of adjustments and the direction of the multiplier step.
 Uses the real input files in ./Data and the settings in src/run_montecarlo_simulation.toml
 """
 import sys
@@ -15,30 +16,39 @@ TESTS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SRC_DIR))  # import the modules of src/
 sys.path.insert(0, str(TESTS_DIR))
 
-from run_montecarlo_simulation import RunMontecarloSimulation  # noqa: E402
+from montecarlo_simulation_class import AdjustmentMode  # noqa: E402
+from run_montecarlo_simulation import (STATUS_UNREACHABLE, Adjustment,  # noqa: E402
+                                       RunMontecarloSimulation, make_adjustments)
 from test_montecarlo_data_loader import DEFAULT_MODEL, FileConfigManager, capital_model  # noqa: E402
 
 RUN_CNT = 30
-ASSETS_MULTIPLIER = 1.1
+MULTIPLIER = 1.1
+CASHFLOW_ADJUST_YEARS = 5
+ASSETS_ADJUSTMENT = Adjustment(AdjustmentMode.ASSETS)
+CASHFLOW_ADJUSTMENT = Adjustment(AdjustmentMode.CASHFLOW, CASHFLOW_ADJUST_YEARS)
+CONFIDENCE_ABOVE_TARGET_BUSTED_CNT = 0  # 100% confidence level - above the target
 
 
-def make_runner(nb_cpu: int, cross_correlated_rvs_flag: bool) -> RunMontecarloSimulation:
+def make_runner(nb_cpu: int, cross_correlated_rvs_flag: bool,
+                adjustment: Adjustment = ASSETS_ADJUSTMENT) -> RunMontecarloSimulation:
     config_manager = FileConfigManager(cross_correlated_rvs_flag)
     config_manager.full_config["default"].update({"nb_cpu": nb_cpu, "run_cnt": RUN_CNT})
     config_manager.config = config_manager.get_class_config("ConfigurationManager")  # type: ignore[attr-defined]
-    return RunMontecarloSimulation(config_manager, capital_model(config_manager, DEFAULT_MODEL))  # type: ignore[arg-type]
+    return RunMontecarloSimulation(config_manager, capital_model(config_manager, DEFAULT_MODEL), adjustment)  # type: ignore[arg-type]
 
 
 def run_once(runner: RunMontecarloSimulation) -> tuple[pd.Series, int]:
-    runner.reinitialize_data(ASSETS_MULTIPLIER)
+    runner.reinitialize_data(MULTIPLIER)
     runner.run()
     return runner.final_result_series.copy(), runner.busted_cnt
 
 
+@pytest.mark.parametrize("adjustment", [ASSETS_ADJUSTMENT, CASHFLOW_ADJUSTMENT])
 @pytest.mark.parametrize("nb_cpu", [1, 2])
 @pytest.mark.parametrize("cross_correlated_rvs_flag", [False, True])
-def test_repeated_iteration_gives_identical_results(nb_cpu: int, cross_correlated_rvs_flag: bool) -> None:
-    runner = make_runner(nb_cpu, cross_correlated_rvs_flag)
+def test_repeated_iteration_gives_identical_results(nb_cpu: int, cross_correlated_rvs_flag: bool,
+                                                    adjustment: Adjustment) -> None:
+    runner = make_runner(nb_cpu, cross_correlated_rvs_flag, adjustment)
     try:
         first_series, first_busted_cnt = run_once(runner)
         second_series, second_busted_cnt = run_once(runner)
@@ -47,6 +57,71 @@ def test_repeated_iteration_gives_identical_results(nb_cpu: int, cross_correlate
 
     assert first_busted_cnt == second_busted_cnt
     pd.testing.assert_series_equal(first_series, second_series)
+
+
+def test_confidence_above_target_lowers_assets() -> None:
+    runner = make_runner(1, False)
+    try:
+        runner.busted_cnt = CONFIDENCE_ABOVE_TARGET_BUSTED_CNT
+        runner.busted_years_dict = {}
+        keep_running, new_multiplier, _ = runner.analyze_results()
+    finally:
+        runner.close()
+
+    assert keep_running
+    assert new_multiplier == pytest.approx(1.0 - runner.delta_multiplier)
+
+
+def test_negative_assets_multiplier_stops_as_unreachable() -> None:
+    runner = make_runner(1, False)
+    try:
+        last_run_multiplier = runner.delta_multiplier / 2  # next step goes below zero
+        runner.reinitialize_data(last_run_multiplier)
+        runner.busted_cnt = CONFIDENCE_ABOVE_TARGET_BUSTED_CNT
+        runner.busted_years_dict = {}
+        keep_running, new_multiplier, _ = runner.analyze_results()
+    finally:
+        runner.close()
+
+    assert not keep_running
+    assert runner.status == STATUS_UNREACHABLE
+    assert new_multiplier == last_run_multiplier
+
+
+def test_evaluate_returns_confidence_level_and_counts_runs() -> None:
+    runner = make_runner(1, False, CASHFLOW_ADJUSTMENT)
+    try:
+        confidence_level = runner.evaluate(MULTIPLIER)
+    finally:
+        runner.close()
+
+    assert confidence_level == pytest.approx(100.0 * (runner.run_cnt - runner.busted_cnt) / runner.run_cnt)
+    assert runner.multiplier == MULTIPLIER
+    assert runner.nb_iter == 1
+
+
+def test_cashflow_adjusted_value_is_total_of_first_years_withdrawals() -> None:
+    runner = make_runner(1, False, CASHFLOW_ADJUSTMENT)
+    runner.close()
+    first_years_ser = runner.initial_cashflow_df.iloc[:CASHFLOW_ADJUST_YEARS, 0]
+    expected_total = MULTIPLIER * first_years_ser.clip(lower=0).sum()
+    assert runner.adjusted_value(MULTIPLIER) == pytest.approx(expected_total)
+
+
+def test_make_adjustments_runs_cashflow_once_per_number_of_years() -> None:
+    config = {"adjustment_modes": ["assets", "cashflow"], "cashflow_adjust_years": [5, 10]}
+    assert make_adjustments(config) == [Adjustment(AdjustmentMode.ASSETS),
+                                        Adjustment(AdjustmentMode.CASHFLOW, 5),
+                                        Adjustment(AdjustmentMode.CASHFLOW, 10)]
+
+
+@pytest.mark.parametrize("config", [{"adjustment_modes": ["spending"], "cashflow_adjust_years": [5]},
+                                    {"adjustment_modes": ["cashflow"], "cashflow_adjust_years": [0]},
+                                    {"adjustment_modes": ["cashflow"], "cashflow_adjust_years": [2.5]},
+                                    {"adjustment_modes": ["cashflow"], "cashflow_adjust_years": []}])
+def test_make_adjustments_rejects_invalid_config(config: dict) -> None:
+    with pytest.raises(SystemExit):
+        make_adjustments(config)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,8 @@
 #!/usr/local/bin/python3
 """
 Tests for SimulationWorker: per-worker setup runs once, every iteration starts from the same state,
-the parent's assets_multiplier is applied, worker errors reach the parent, and the worker's logger is set up
+the parent's multiplier is applied, worker errors reach the parent, and the worker's logger is set up
+and writes to the log file of the main program
 """
 import sys
 from pathlib import Path
@@ -24,7 +25,7 @@ class FakeSimulation:
         self.correlated_ror: list[int] | None = None
         self.generate_cnt = 0
         self.run_cnt_on_this_copy = 0  # > 0 at run() time would mean state leaked from a previous iteration
-        self.assets_multiplier = 1.0
+        self.multiplier = 1.0
         self.fail = fail
 
     def generate_correlated_ror(self) -> None:
@@ -38,7 +39,7 @@ class FakeSimulation:
         if self.fail:
             raise ValueError("simulation failed")
         self.run_cnt_on_this_copy += 1
-        return self.generate_cnt, self.run_cnt_on_this_copy, self.assets_multiplier
+        return self.generate_cnt, self.run_cnt_on_this_copy, self.multiplier
 
 
 def run_iterations(worker: SimulationWorker, multipliers: list[float]) -> list[tuple[int, int, float]]:
@@ -67,7 +68,7 @@ def test_each_iteration_starts_from_a_fresh_copy() -> None:
     assert [run_cnt for _, run_cnt, _ in results] == [1] * NB_ITERATIONS
 
 
-def test_assets_multiplier_is_applied() -> None:
+def test_multiplier_is_applied() -> None:
     multipliers = [1.0, 1.1, 0.95]
     worker = SimulationWorker(FakeSimulation(), PROG_NAME)
     try:
@@ -110,6 +111,24 @@ def test_worker_process_sets_up_its_logger() -> None:
     try:
         worker.submit(1.0)
         assert worker.result() is True
+    finally:
+        worker.close()
+
+
+
+class LogPathProbeSimulation(FakeSimulation):
+    """run() reports the log file of the worker process"""
+    def run(self) -> Path | None:  # type: ignore[override]
+        from custom_logger import log_file_path
+        return log_file_path()
+
+
+def test_worker_process_logs_to_the_file_of_the_main_program(tmp_path: Path) -> None:
+    log_path = tmp_path / "Logs" / "run.log"
+    worker = SimulationWorker(LogPathProbeSimulation(), PROG_NAME, log_path)
+    try:
+        worker.submit(1.0)
+        assert worker.result() == log_path
     finally:
         worker.close()
 

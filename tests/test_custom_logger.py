@@ -1,7 +1,9 @@
 #!/usr/local/bin/python3
 """
-Tests for custom_logger: the log level comes from [meta] log_level in <prog_name>.toml.
+Tests for custom_logger: the log level comes from [meta] log_level in <prog_name>.toml,
+the log of each run goes to its own file in Logs/, and log_blank_line writes an empty line.
 """
+import datetime as dt
 import logging
 import tomllib
 import sys
@@ -39,6 +41,38 @@ def test_setup_logger_uses_toml_level(clean_logger, tmp_path: Path, level: str) 
     assert clean_logger.level == getattr(logging, level)
     assert all(h.level == getattr(logging, level) for h in clean_logger.handlers)
     assert (tmp_path / "prog.log").exists()
+
+
+def test_log_path_creates_folder_and_appends(clean_logger, tmp_path: Path) -> None:
+    (tmp_path / "prog.toml").write_text('[meta]\nlog_level = "info"\n')
+    log_path = custom_logger.session_log_path("prog", dt.datetime(2026, 12, 5, 17, 4, 9))
+
+    custom_logger.setup_logger("prog", log_path)
+    clean_logger.info("first run line")
+    for handler in clean_logger.handlers:
+        handler.flush()
+
+    assert log_path == tmp_path / "Logs" / "prog_2026_12_05_170409.log"
+    assert custom_logger.log_file_path() == log_path
+    assert "first run line" in log_path.read_text()
+    assert not (tmp_path / "prog.log").exists()
+
+
+def test_log_file_path_is_none_before_setup(clean_logger) -> None:
+    assert custom_logger.log_file_path() is None
+
+
+def test_log_blank_line_writes_empty_line(clean_logger, tmp_path: Path) -> None:
+    (tmp_path / "prog.toml").write_text('[meta]\nlog_level = "info"\n')
+    custom_logger.setup_logger("prog")
+
+    clean_logger.info("first")
+    custom_logger.log_blank_line()
+    clean_logger.info("second")
+
+    line_lst = (tmp_path / "prog.log").read_text().splitlines()
+    assert len(line_lst) == 3
+    assert line_lst[1] == ""
 
 
 @pytest.mark.parametrize("prog_name", PROGRAMS)

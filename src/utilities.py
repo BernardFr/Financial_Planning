@@ -1,6 +1,8 @@
 import os
 import re
+import subprocess
 import sys
+from pathlib import Path
 import pandas as pd
 import datetime as dt
 import matplotlib.pyplot as plt
@@ -8,16 +10,14 @@ from matplotlib.ticker import FuncFormatter
 from custom_logger import custom_logger as logger
 import inspect
 from typing import Any, NoReturn, cast
-Money_format = '$#,##0.00_);[Red]($#,##0.00)'  # Excel cell number format for dollar values
-Zoom_level = 110
-XL_col_width = 11  # Width of a column for $ in Excel
-XL_col_1_width = 18  # Width of 1st column
 
 Money_format = '$#,##0.00_);[Red]($#,##0.00)'  # Excel cell number format for dollar values
 Zoom_level = 110
 XL_col_width = 11  # Width of a column for $ in Excel
 XL_col_1_width = 18  # Width of 1st column
 UNKNOWN_CALLER = "<unknown>"  # error_exit: when the calling function cannot be found
+GIT_VERSION_UNKNOWN = "unknown"  # git_version: when git or the repository is not available
+GIT_DIR = Path(__file__).resolve().parent  # git commands run in src/ - inside the repository
 
 def clean_text(value):
     """Strip non-printable/non-ASCII characters (e.g. Excel's non-breaking spaces, smart
@@ -74,6 +74,26 @@ def error_exit(error_message: str) -> NoReturn:
     calling_function = caller.f_code.co_name if caller is not None else UNKNOWN_CALLER
     logger.error(f"{calling_function} - {error_message}")
     sys.exit(-1)
+
+def _run_git(arg_lst: list[str]) -> str:
+    """Run one git command in GIT_DIR and return its output"""
+    return subprocess.run(["git", *arg_lst], cwd=GIT_DIR, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def git_version() -> str:
+    """
+    Version of the code: short commit hash and branch, e.g. "d779584 (main)"
+    Adds " + uncommitted changes" when a tracked file differs from the commit
+    """
+    try:
+        commit = _run_git(["rev-parse", "--short", "HEAD"])
+        branch = _run_git(["rev-parse", "--abbrev-ref", "HEAD"])
+        changes = _run_git(["status", "--porcelain", "--untracked-files=no"])
+    except (OSError, subprocess.CalledProcessError):
+        return GIT_VERSION_UNKNOWN
+    version = f"{commit} ({branch})"
+    return f"{version} + uncommitted changes" if changes else version
+
 
 def make_date_string() -> str:
     return dt.datetime.strftime(dt.datetime.now(), "%Y-%m-%d")

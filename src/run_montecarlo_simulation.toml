@@ -7,7 +7,14 @@ max_iter = 50
 
 [RunMontecarloSimulation]
 multi_cpu_threshold = 100  # Use multiple cpus if the run_cnt is above (>=) this threshold
-delta_assets_multiplier = 0.025 # +/- 5%
+delta_multiplier = 0.025 # +/- 2.5% - step of the assets or cashflow multiplier
+# What to adjust to reach the target confidence level: "assets" (starting portfolio) and/or "cashflow" (withdrawals)
+adjustment_modes = ["assets", "cashflow"]
+# "cashflow" runs once for each value: multiply the withdrawals of the first N years - income does not change
+# If no value meets the target, the simulation tries larger values (max + 1, max + 2, ...) until one meets it
+cashflow_adjust_years = [5, 10]
+# The withdrawals cannot go below (1 - max_cashflow_adjustment) of their original value
+max_cashflow_adjustment = 0.2  # 20%: the withdrawals are at least 80% of their original value
 target_confidence_level = 80  # 80%
 confidence_level_tolerance = 2.0  # +/- 2%
 
