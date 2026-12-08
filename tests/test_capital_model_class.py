@@ -47,7 +47,7 @@ class FakeConfigManager:
 def write_file(directory: Path, prefix: str, date_str: str) -> None:
     file_path = directory / f"{prefix}_{date_str}.xlsx"
     file_path.parent.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame({"x": [1]}).to_excel(file_path, index=False)
+    pd.DataFrame({"x": [1]}).to_excel(file_path, index=False, engine="openpyxl")
 
 
 def make_loader(directory: Path, ac_date: str | None, tk_date: str | None, capm: str | None = None) -> CapitalModelLoader:

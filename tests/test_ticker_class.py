@@ -30,7 +30,7 @@ def sample_df() -> pd.DataFrame:
 
 def test_read_positions_cleans_dedupes_and_maps(tmp_path: Path) -> None:
     positions = tmp_path / "Positions_2026_11_04.xlsx"
-    pd.DataFrame({"Ticker": [" spy", "brk.b", None, "SPY", ""], "Qty": [1, 2, 3, 4, 5]}).to_excel(positions, index=False)
+    pd.DataFrame({"Ticker": [" spy", "brk.b", None, "SPY", ""], "Qty": [1, 2, 3, 4, 5]}).to_excel(positions, index=False, engine="openpyxl")
 
     tickers = Ticker.read_positions(positions, "Ticker", {"BRK.B": "BRK-B"})
 
@@ -39,7 +39,7 @@ def test_read_positions_cleans_dedupes_and_maps(tmp_path: Path) -> None:
 
 def test_read_positions_falls_back_to_first_column(tmp_path: Path) -> None:
     positions = tmp_path / "Positions_2026_11_04.xlsx"
-    pd.DataFrame({"Symbol": ["QQQ"]}).to_excel(positions, index=False)
+    pd.DataFrame({"Symbol": ["QQQ"]}).to_excel(positions, index=False, engine="openpyxl")
 
     assert [t.symbol for t in Ticker.read_positions(positions, "Ticker", {})] == ["QQQ"]
 

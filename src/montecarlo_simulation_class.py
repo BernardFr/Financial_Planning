@@ -19,7 +19,7 @@ import pandas as pd
 from fin_shared.custom_logger import custom_logger as logger
 from fin_shared.montecarlo import step_one_year
 from configuration_manager_class import ConfigurationManager
-from find_most_recent import find_most_recent
+from fin_shared.find_most_recent import find_most_recent
 # from cashflow_class import Cashflow 
 from capital_markets_class import CapitalMarkets
 from capital_model_class import CapitalModel, CapitalModelLoader
@@ -135,7 +135,7 @@ class MontecarloSimulationDataLoader:
         life_plan_file, _ = find_most_recent(str(self.input_directory), lifeplan_prefix, lifeplan_date_format)
         if life_plan_file is None:
             error_exit(f"No {lifeplan_prefix}_<date>.xlsx file found in {self.input_directory}")
-        cashflow_data = clean_excel_text(pd.read_excel(life_plan_file, index_col=None, header=None))
+        cashflow_data = clean_excel_text(pd.read_excel(life_plan_file, index_col=None, header=None, engine="openpyxl"))
         assert isinstance(cashflow_data, pd.DataFrame), "cashflow data must be a pandas DataFrame"
         self.cashflow_df = cast(pd.DataFrame, cashflow_data.T.set_index(0, drop=True))
         self.cashflow_df.columns = ['Cashflow']

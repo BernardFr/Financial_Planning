@@ -17,7 +17,7 @@ from typing import Any
 
 from configuration_manager_class import ConfigurationManager
 from fin_shared.custom_logger import custom_logger as logger
-from find_most_recent import DEFAULT_DATE_FORMAT, find_most_recent
+from fin_shared.find_most_recent import DEFAULT_DATE_FORMAT, find_most_recent
 from fin_shared.utilities import error_exit
 
 ASSET_CLASS_PORTFOLIO = "asset_class"  # portfolio file: market value by asset class

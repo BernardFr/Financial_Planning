@@ -16,7 +16,7 @@ from fin_shared.custom_logger import custom_logger as logger
 from fin_shared.montecarlo import PERCENT_TO_UNIT, generate_correlated_ror
 from typing import Any, List, Optional, Sequence, Tuple, cast
 from fin_shared.utilities import error_exit, clean_excel_text
-from find_most_recent import find_most_recent
+from fin_shared.find_most_recent import find_most_recent
 
 XLabelLenDefault = 5  # Length of the X axis labels
 QuickFlagDefault = False
@@ -57,8 +57,8 @@ class CapitalMarkets:
         if capital_markets_file is None:
             error_exit(f"No {self.capital_markets_file_prefix}_<date>.xlsx file found in {input_dir}")
         logger.info(f"Capital Markets file: {capital_markets_file}")
-        self.stats_df = clean_excel_text(pd.read_excel(capital_markets_file, sheet_name='Stats', index_col=0, header=0))
-        self.corr_df = clean_excel_text(pd.read_excel(capital_markets_file, sheet_name='Correlation', index_col=0, header=0))
+        self.stats_df = clean_excel_text(pd.read_excel(capital_markets_file, sheet_name='Stats', index_col=0, header=0, engine="openpyxl"))
+        self.corr_df = clean_excel_text(pd.read_excel(capital_markets_file, sheet_name='Correlation', index_col=0, header=0, engine="openpyxl"))
         if "Yield" in self.stats_df.columns:
             self.stats_df = self.stats_df.drop(columns=['Yield']) 
         # Make sure that stats_df.index, corr_df.index and corr_df.columns are the same and in the same order

@@ -3,10 +3,6 @@ __pycache__/
 .venv/
 *.log
 
-# Test output files
-tests/*.xlsx
-tests/*.pdf
-
 # Local caches and IDE settings
 claude_model_cache.json
 .idea/

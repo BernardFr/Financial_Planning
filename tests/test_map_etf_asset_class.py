@@ -76,10 +76,10 @@ def keep_old_always(*_args: str) -> bool:
 
 def make_mapper(model_name: str, directory: Path, existing_map: bool = True) -> Any:
     pd.DataFrame({"Ticker": POSITION_TICKERS + ["Total"], "Market Value": [1.0, 2.0, 3.0, 4.0, 10.0]}).to_excel(
-        directory / "Positions_2026_11_04.xlsx", index=False)
+        directory / "Positions_2026_11_04.xlsx", index=False, engine="openpyxl")
     if existing_map:
         pd.DataFrame([map_row("VTI", "Large Blend"), map_row("BND", "Intermediate Core Bond")], columns=MAP_COLUMNS).to_excel(
-            directory / EXISTING_MAP_NAME, index=False)
+            directory / EXISTING_MAP_NAME, index=False, engine="openpyxl")
     return map_etf_asset_class.MapETFToAssetClass(FakeConfigManager(directory),  # type: ignore[arg-type]
                                                   make_mapping_model(model_name, directory))
 
@@ -90,7 +90,7 @@ def result(ticker: str, asset_class: str | None) -> ClassificationResult:
 
 
 def read_map(saved_file: str) -> pd.Series:
-    return cast(pd.Series, pd.read_excel(saved_file).set_index("Ticker")["Asset_class"])
+    return cast(pd.Series, pd.read_excel(saved_file, engine="openpyxl").set_index("Ticker")["Asset_class"])
 
 
 # ── Mapper (both models) ────────────────────────────────────────────────────────
@@ -145,7 +145,7 @@ def test_positions_use_fixed_mapping_even_if_map_file_lacks_it(model_name: str, 
     out_file = map_etf_asset_class.map_positions_to_Asset_classes(
         str(tmp_path / "Positions_2026_11_04.xlsx"), str(tmp_path / EXISTING_MAP_NAME), "2026_11_04", mapper.fixed_mappings)
 
-    by_class = cast(pd.Series, pd.read_excel(out_file).set_index("Asset_class")["Market Value"])
+    by_class = cast(pd.Series, pd.read_excel(out_file, engine="openpyxl").set_index("Asset_class")["Market Value"])
     assert by_class.at["Large Value"] == 4.0
 
 
@@ -155,7 +155,7 @@ def test_new_map_file_uses_the_column_order_of_the_model(model_name: str, tmp_pa
     mapper.get_tickers(reuse_existing=True)
     saved_file = mapper.save_results([result("NEWETF", "Small Value")], keep_new=keep_old_always)
 
-    assert list(pd.read_excel(saved_file).columns) == RESULT_COLUMNS[model_name]
+    assert list(pd.read_excel(saved_file, engine="openpyxl").columns) == RESULT_COLUMNS[model_name]
 
 
 # ── Model selection (--capm) ────────────────────────────────────────────────────

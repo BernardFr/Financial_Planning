@@ -22,7 +22,7 @@ READER_CONFIG = {"portfolio_ticker_column": TICKER_COLUMN, "portfolio_value_colu
 
 
 def write_positions(path: Path, tickers: list, values: list[float]) -> Path:
-    pd.DataFrame({TICKER_COLUMN: tickers, "Shares": [1] * len(tickers), VALUE_COLUMN: values}).to_excel(path, index=False)
+    pd.DataFrame({TICKER_COLUMN: tickers, "Shares": [1] * len(tickers), VALUE_COLUMN: values}).to_excel(path, index=False, engine="openpyxl")
     return path
 
 
@@ -46,7 +46,7 @@ def test_duplicate_tickers_exit(tmp_path: Path) -> None:
 def test_reads_market_value_by_asset_class(tmp_path: Path) -> None:
     portfolio = tmp_path / "portfolio_by_Asset_class_2026_11_04.xlsx"
     pd.DataFrame({"Asset_class": ["U.S. Lg Cap Val", "Non-U.S. Bonds"], VALUE_COLUMN: [300.0, 200.0]}).to_excel(
-        portfolio, index=False)
+        portfolio, index=False, engine="openpyxl")
 
     holdings_ser = AssetClassPortfolioReader().read(portfolio)
 

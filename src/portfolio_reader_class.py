@@ -32,7 +32,7 @@ class AssetClassPortfolioReader(PortfolioReader):
     """Portfolio grouped by asset class - made by map_etf_asset_class.py"""
 
     def read(self, portfolio_file: Path) -> pd.Series:
-        portfolio_df = clean_excel_text(pd.read_excel(portfolio_file, index_col=0))
+        portfolio_df = clean_excel_text(pd.read_excel(portfolio_file, index_col=0, engine="openpyxl"))
         assert isinstance(portfolio_df, pd.DataFrame), "portfolio data must be a pandas DataFrame"
         return cast(pd.Series, portfolio_df.squeeze(axis=1))
 
@@ -46,7 +46,7 @@ class TickerPortfolioReader(PortfolioReader):
 
     def read(self, portfolio_file: Path) -> pd.Series:
         """Market value by ticker (upper case); stops if a ticker is in the file more than one time"""
-        positions_df = pd.read_excel(portfolio_file)
+        positions_df = pd.read_excel(portfolio_file, engine="openpyxl")
         ticker_ser = positions_df[self.ticker_column].astype(str).str.strip().str.upper()
         holdings_ser = pd.Series(positions_df[self.value_column].to_numpy(dtype=float),
                                  index=pd.Index(ticker_ser, name=self.ticker_column), name=self.value_column)

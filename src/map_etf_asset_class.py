@@ -33,7 +33,7 @@ import pandas as pd
 import anthropic
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
 from configuration_manager_class import ConfigurationManager
-from find_most_recent import find_most_recent
+from fin_shared.find_most_recent import find_most_recent
 from fin_shared.custom_logger import custom_logger as logger
 from fin_shared.utilities import clean_excel_text, start_run_log
 from claude_model_manager import ClaudeModelManager, ModelSelectionError
@@ -153,7 +153,7 @@ class MapETFToAssetClass:
 
         # Load tickers from positions file
         try:
-            df = clean_excel_text(pd.read_excel(positions_file, header=0, usecols=["Ticker"]))
+            df = clean_excel_text(pd.read_excel(positions_file, header=0, usecols=["Ticker"], engine="openpyxl"))
             position_tickers = df["Ticker"].dropna().astype(str).str.strip().tolist()
             position_tickers = [t for t in position_tickers if t.lower() not in ['total', 'cash']]
             logger.info(f"Loaded position tickers:\n{position_tickers}")
@@ -164,7 +164,7 @@ class MapETFToAssetClass:
         # Load mapped tickers from the existing results file to avoid re-mapping them.
         try:
             if self.mapped_file:
-                self.df_mapped = clean_excel_text(pd.read_excel(self.mapped_file, header=0))
+                self.df_mapped = clean_excel_text(pd.read_excel(self.mapped_file, header=0, engine="openpyxl"))
                 # Mapped tickers are those already present in the results file, where the 'Asset_class' column is not empty.
                 mapped_tickers = cast(pd.DataFrame, self.df_mapped[self.df_mapped["Asset_class"].notna()])["Ticker"].str.strip().tolist()
                 logger.info(f"Loaded mapped tickers:\n{mapped_tickers}")
@@ -308,7 +308,7 @@ class MapETFToAssetClass:
 
         # Save the successfully deduped results first, even if some tickers need manual review.
         try:
-            deduped_result_df.to_excel(result_file, index=False)
+            deduped_result_df.to_excel(result_file, index=False, engine="openpyxl")
             logger.info(f"Results saved → {result_file}")
         except Exception as e:
             logger.error(f"Error saving results to {result_file}: {e}")
@@ -570,7 +570,7 @@ class ClaudeClassifier:
             sys.exit(1)
         logger.info(f"Most recent {label} stats file: {stats_file} (date: {date_str})")
         try:
-            stats_df = clean_excel_text(pd.read_excel(stats_file, sheet_name=self.mapping_model.stats_sheet_name, header=0, index_col=0))
+            stats_df = clean_excel_text(pd.read_excel(stats_file, sheet_name=self.mapping_model.stats_sheet_name, header=0, index_col=0, engine="openpyxl"))
             idx = stats_df.index.tolist()
             logger.info(f"Extracted {label} asset classes for prompt injection:\n{idx}")
         except Exception as e:
@@ -802,12 +802,12 @@ def print_unmatched(result: ClassificationResult):
 def map_positions_to_Asset_classes(positions_file: str, etf_Asset_class_map_file: str, date_str: str, fixed_mappings: dict[str, str] | None = None) -> str:
     """Map the Positions to their asset classes, aggregate market values by asset class, save to output file, and print summary of asset class distribution."""
     try:
-        positions_df = clean_excel_text(pd.read_excel(positions_file, header=0))
+        positions_df = clean_excel_text(pd.read_excel(positions_file, header=0, engine="openpyxl"))
         # remove the "Total" row if it exists, which can interfere with mapping and aggregation
         if positions_df["Ticker"].str.lower().eq("total").any():
             positions_df = positions_df[~positions_df["Ticker"].str.lower().eq("total")]
         logger.info(f"Total Market value in positions file: ${positions_df['Market Value'].sum():,.0f}")
-        map_df = apply_fixed_mappings(clean_excel_text(pd.read_excel(etf_Asset_class_map_file, header=0)), fixed_mappings or {})
+        map_df = apply_fixed_mappings(clean_excel_text(pd.read_excel(etf_Asset_class_map_file, header=0, engine="openpyxl")), fixed_mappings or {})
         logger.info(f"Mapping positions to asset classes using positions file: {positions_file}, map file: {etf_Asset_class_map_file}")
         logger.info(f"{len(positions_df)} positions found, {len(map_df)} mapped ETFs found")
         merged_df = positions_df.merge(map_df[["Ticker", "Asset_class"]], on="Ticker", how="left")
@@ -825,7 +825,7 @@ def map_positions_to_Asset_classes(positions_file: str, etf_Asset_class_map_file
         # Save to output file
         # Saved next to the ETF map of the model - where the Monte Carlo simulation reads it
         output_file = str(Path(etf_Asset_class_map_file).parent / f"portfolio_by_Asset_class_{date_str}.xlsx")
-        agg_df.to_excel(output_file, index=False)
+        agg_df.to_excel(output_file, index=False, engine="openpyxl")
         logger.info(f"Portfolio by asset class saved → {output_file}")
 
         # Print summary of asset class distribution

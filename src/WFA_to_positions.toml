@@ -1,7 +1,4 @@
-[default]
-
-[ConfigurationManager]
-PLT_STYLE = 'seaborn-v0_8-deep'
+# Settings of WFA_to_positions.py (fin_shared.wfa_to_positions). A relative path starts at this folder.
 
 [WFAtoPositionsClass]
 input_directory = '/Users/bfraenkel/Documents/Code/BenPlan/Holdings'
@@ -14,7 +11,8 @@ cash_balance_description = 'Total Cash/Cash Alternatives & Margin'
 # Sections of the WFA export holding positions: section label -> its total-row label (a missing section is skipped)
 positions_sections = { 'ETFs' = 'Total ETFs', 'Stocks' = 'Total Stocks' }
 total_portfolio_label = 'Total Portfolio'
-validation_tolerance = 0.010
+# Dollars: each lot's market value is rounded to the cent, so their sum differs a little from WFA's total
+validation_tolerance = 1.00
 
 [meta]
 # Starting log level for custom_logger: DEBUG, INFO, WARNING, ERROR or CRITICAL

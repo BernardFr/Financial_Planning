@@ -24,7 +24,7 @@ The program does this for each capital markets model: Morningstar, JPM and Cross
 
 Programs in `src/` prepare the input files in `Data/`.
 The simulation reads these files and writes its results to `Results/` and its log to `src/Logs/`.
-All file names end with a date (`YYYY_MM_DD`). Each program uses the most recent file (`find_most_recent.py`).
+All file names end with a date (`YYYY_MM_DD`). Each program uses the most recent file (`fin_shared.find_most_recent`).
 
 ```mermaid
 flowchart LR
@@ -361,7 +361,7 @@ Command-line options: `--capm <model>` runs one model. `-u <nb_cpu>` and `-c <ru
 | Simulation | `run_montecarlo_simulation.py`, `montecarlo_simulation_class.py`, `simulation_worker_class.py` | Main program, simulation, worker processes. |
 | Capital markets | `capital_model_class.py`, `capital_markets_class.py`, `arrayrandgen_class.py`, `portfolio_reader_class.py` | Models, statistics, random RoR, portfolio files. |
 | Data preparation | `WFA_to_positions.py`, `extract_outflows_from_lifeplan.py`, `map_etf_asset_class.py`, `etf_mapping_merge.py`, `holdings_cross_corr.py`, `ticker_class.py`, `file_cache.py`, `show_cache.py` | Make the input files in `Data/`. |
-| Infrastructure | `configuration_manager_class.py`, `custom_logger.py`, `utilities.py`, `find_most_recent.py`, `excel_utilities.py`, `tick_timer_class.py`, `claude_model_manager.py` | Configuration, logging, file search, Excel format, Claude model selection. |
+| Infrastructure | `configuration_manager_class.py`, `custom_logger.py`, `utilities.py`, `excel_utilities.py`, `tick_timer_class.py`, `claude_model_manager.py` | Configuration, logging, file search, Excel format, Claude model selection. |
 | Market value | `market_value.py`, `mv_*.py` | A separate program: the market value of the portfolio for today. It has its own copies of some infrastructure modules (`mv_configuration_manager_class.py`, `mv_utils.py`, `mv_tick_timer_class.py`). It logs with `custom_logger`. |
 | Template | `scaffold_class.py` | The starting point for a new program. |
 

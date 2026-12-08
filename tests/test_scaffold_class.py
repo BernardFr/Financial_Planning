@@ -42,7 +42,7 @@ def test_results_are_saved_to_excel() -> None:
     scaffold_class = ScaffoldClass(StubConfigManager())  # type: ignore[arg-type]
     result_df = scaffold_class.run()
     scaffold_class.save_to_excel(result_df, RESULTS_FILE)
-    pd.testing.assert_frame_equal(pd.read_excel(RESULTS_FILE, sheet_name=RESULTS_SHEET), result_df, check_dtype=False)
+    pd.testing.assert_frame_equal(pd.read_excel(RESULTS_FILE, sheet_name=RESULTS_SHEET, engine="openpyxl"), result_df, check_dtype=False)
 
 
 @pytest.mark.parametrize("item_cnt", [0, -1, 2.5])

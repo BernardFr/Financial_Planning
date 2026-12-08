@@ -58,7 +58,7 @@ def test_save_results_creates_and_updates_history(processor):
     assert len(second_df) == 1
     assert second_df[MARKET_VALUE_COL].iloc[0] == 2000.0
 
-    saved_df = pd.read_excel(TEST_XL_FILE, sheet_name=MARKET_VALUE_SHEET)
+    saved_df = pd.read_excel(TEST_XL_FILE, sheet_name=MARKET_VALUE_SHEET, engine="openpyxl")
     assert saved_df[MARKET_VALUE_COL].tolist() == [2000.0]
 
 

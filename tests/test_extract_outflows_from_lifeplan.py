@@ -125,7 +125,7 @@ def test_run_saves_withdrawals_to_excel(extractor: ExtractorClass, tmp_path: Pat
 
     extractor.run()
 
-    saved_df = pd.read_excel(TESTS_DIR / f"{OUTPUT_FILE_PREFIX}_2026_10_06.xlsx")
+    saved_df = pd.read_excel(TESTS_DIR / f"{OUTPUT_FILE_PREFIX}_2026_10_06.xlsx", engine="openpyxl")
     assert saved_df.iloc[0].to_dict() == EXPECTED_WITHDRAWAL_DICT
 
 

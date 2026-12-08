@@ -128,7 +128,7 @@ def test_results_are_saved_to_two_excel_sheets() -> None:
 
     save_results_to_excel(summary_df, run_df, RESULTS_FILE)
 
-    sheet_dict = pd.read_excel(RESULTS_FILE, sheet_name=None)
+    sheet_dict = pd.read_excel(RESULTS_FILE, sheet_name=None, engine="openpyxl")
     assert list(sheet_dict) == [SUMMARY_SHEET, RUNS_SHEET]
     pd.testing.assert_frame_equal(sheet_dict[RUNS_SHEET], run_df, check_dtype=False)
     assert list(sheet_dict[SUMMARY_SHEET].columns) == list(summary_df.columns)

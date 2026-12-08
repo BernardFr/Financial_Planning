@@ -42,7 +42,7 @@ class Ticker:
     def read_positions(cls, positions_file: Path, ticker_column: str,
                        yf_ticker_map: dict[str, str]) -> list[Ticker]:
         """The unique, non-empty tickers of the positions file (order kept), upper-cased."""
-        df = pd.read_excel(positions_file)
+        df = pd.read_excel(positions_file, engine="openpyxl")
         if ticker_column not in df.columns:
             # Fall back to the first column, per the spec ("first column 'Ticker'")
             logger.warning(

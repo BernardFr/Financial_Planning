@@ -99,8 +99,8 @@ class DataLoader:
     def _load_holdings_data(self, holdings_file: str) -> tuple[pd.DataFrame, float]:
         """Load the holdings data from the file"""
         in_file = os.path.join(self.data_dir, holdings_file)
-        # openpyxl does not work with .xls files - use xlrd instead
-        in_df = clean_excel_text(pd.read_excel(in_file, sheet_name='WFA_Positions', dtype=str, engine='xlrd'))
+        # openpyxl cannot read .xls files - calamine can (xlrd is deprecated)
+        in_df = clean_excel_text(pd.read_excel(in_file, sheet_name='WFA_Positions', dtype=str, engine='calamine'))
         cash_amount = self._get_cash_amount(in_df)
         # Find the row where the first value is 'ETFs'
         etfs_row_idx = in_df[in_df.iloc[:, 0] == 'ETFs'].index[0]

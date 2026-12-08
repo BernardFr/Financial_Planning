@@ -125,9 +125,9 @@ class MarketValueProcessor:
             cumul_df.to_excel(writer, sheet_name=today, index=False)
 
         # Add or update today's row in the market value history
-        with pd.ExcelFile(xl_path) as xls:
+        with pd.ExcelFile(xl_path, engine="openpyxl") as xls:
             if MARKET_VALUE_SHEET in xls.sheet_names:
-                market_value_df = clean_excel_text(pd.read_excel(xls, sheet_name=MARKET_VALUE_SHEET))
+                market_value_df = clean_excel_text(pd.read_excel(xls, sheet_name=MARKET_VALUE_SHEET, engine="openpyxl"))
             else:
                 market_value_df = None
         if market_value_df is None:

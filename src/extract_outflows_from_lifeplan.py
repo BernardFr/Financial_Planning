@@ -121,7 +121,7 @@ class ExtractorClass:
         self.output_directory.mkdir(parents=True, exist_ok=True)
         output_path = self.output_directory / f"{self.output_file_prefix}_{date_str}.xlsx"
 
-        data.to_excel(output_path, index=False)
+        data.to_excel(output_path, index=False, engine="openpyxl")
         return output_path
 
     def run(self) -> None:
