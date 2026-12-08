@@ -5,7 +5,6 @@ Find the most recent WFA holdings file and convert it to a positions spreadsheet
 The code is in fin_shared.wfa_to_positions. The settings are in WFA_to_positions.toml.
 """
 
-import sys
 from pathlib import Path
 
 from fin_shared.utilities import start_run_log

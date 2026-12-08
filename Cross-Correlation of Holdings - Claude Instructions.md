@@ -164,7 +164,7 @@ At 20% volatility the two σ's differ by a point or two, and the gap widens for 
 
 **6. Fat tails**
 
-Daily equity returns have excess kurtosis, often 5–10. Variance captures their spread but not their crash risk. If tail outcomes matter (ruin probability in retirement planning), check `logr.kurt()`. You can also draw from a Student-t (`scipy.stats.t`, df ≈ 4–6, scaled to match σ) instead of a normal.
+Daily equity returns have excess kurtosis, often 5–10. Variance captures their spread but not their crash risk. If tail outcomes matter (bust probability in retirement planning), check `logr.kurt()`. You can also draw from a Student-t (`scipy.stats.t`, df ≈ 4–6, scaled to match σ) instead of a normal.
 
 **For multiple assets:** build the covariance matrix from the same aligned daily log returns, `logr_df.cov() * 252`. For many holdings, Ledoit-Wolf shrinkage (`sklearn.covariance.LedoitWolf`) gives a better-conditioned matrix that's safer to Cholesky-decompose for correlated draws.
 
