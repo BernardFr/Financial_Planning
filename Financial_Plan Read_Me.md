@@ -100,7 +100,7 @@ Legend: yellow - manual step, blue - program, green - data file, red - decision.
 * `src/`: the current code. All `.toml` paths are relative to `src/`, so you can run the programs from any folder.
 * `src_2026_12_03/`: archive of `src/` before the merge of the `Using_Cross_Corr` version (12/03/2026).
 * `tests/`: the test suite. Run `pytest tests`.
-* `docs/Architecture.md`: the architecture of the project - data pipeline, simulation classes, worker processes, cashflow search, data entities and configuration, with diagrams.
+* `docs/Financial Plan Architecture.md`: the architecture of the project - data pipeline, simulation classes, worker processes, cashflow search, data entities and configuration, with diagrams.
 
 ## Cross_Corr Model (was `Using_Cross_Corr`)
 

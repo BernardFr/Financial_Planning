@@ -1,4 +1,6 @@
 {
+    "venvPath": "/Users/bfraenkel/Documents/Code",
+    "venv": ".venv",
     "executionEnvironments": [
         { "root": "src" }
     ]
